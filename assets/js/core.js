@@ -120,16 +120,18 @@ const dados = {
     clientes: [],
     locacoes: [],
     eventos: [],
-    carregado: { produtos: false, clientes: false, locacoes: false, eventos: false }
+    reservas: [],
+    carregado: { produtos: false, clientes: false, locacoes: false, eventos: false, reservas: false }
 };
 
 function dadosProntos() {
-    return dados.carregado.produtos && dados.carregado.clientes && dados.carregado.locacoes && dados.carregado.eventos;
+    return Object.keys(dados.carregado).every(k => dados.carregado[k]);
 }
 
 function produtoPorId(id) { return dados.produtos.find(p => p.id === id) || null; }
 function clientePorId(id) { return dados.clientes.find(c => c.id === id) || null; }
 function locacaoPorId(id) { return dados.locacoes.find(l => l.id === id) || null; }
+function reservaPorId(id) { return dados.reservas.find(r => r.id === id) || null; }
 
 /* =========================================================
    Regras da locacao (periodos, valores, pagamentos)
@@ -309,6 +311,16 @@ function saldoDe(loc) {
     return arred(totalDevido(loc) - totalPago(loc));
 }
 
+/* Todos os valores recebidos: pagamentos das locacoes e sinais de reservas
+   (o sinal de uma reserva retirada ja foi copiado para a locacao). */
+function todosRecebimentos() {
+    const lista = [];
+    dados.locacoes.forEach(loc => pagamentosDe(loc).forEach(pag => lista.push({ loc, pag: { ...pag, valor: arred(pag.valor) } })));
+    dados.reservas.filter(r => r.status !== 'convertida').forEach(r =>
+        pagamentosDe(r).forEach(pag => lista.push({ loc: r, reserva: true, pag: { ...pag, valor: arred(pag.valor) } })));
+    return lista;
+}
+
 function diasParaVencer(loc) {
     return diasEntre(hojeISO(), fimAtual(loc));
 }
@@ -395,13 +407,15 @@ function novoId() {
 /* Fica true quando as regras do Firebase nao liberam a area 'eventos'.
    Nesse caso o sistema continua funcionando normalmente, so sem gravar o log. */
 let logBloqueado = false;
+/* Fica true quando as regras do Firebase ainda nao liberam a area 'reservas'. */
+let reservasBloqueadas = false;
 
 function erroDePermissao(err) {
     return /permission/i.test(String((err && (err.code || err.message)) || ''));
 }
 
 function escutarDados(aoMudar) {
-    ['produtos', 'clientes', 'locacoes', 'eventos'].forEach(chave => {
+    ['produtos', 'clientes', 'locacoes', 'eventos', 'reservas'].forEach(chave => {
         db.ref(chave).on('value', snap => {
             const valor = snap.val() || {};
             dados[chave] = Object.keys(valor).map(id => ({ ...valor[id], id: valor[id].id || id }));
@@ -413,6 +427,13 @@ function escutarDados(aoMudar) {
                 logBloqueado = true;
                 dados.eventos = [];
                 dados.carregado.eventos = true;
+                aoMudar(chave);
+                return;
+            }
+            if (chave === 'reservas') {
+                reservasBloqueadas = true;
+                dados.reservas = [];
+                dados.carregado.reservas = true;
                 aoMudar(chave);
                 return;
             }
@@ -489,7 +510,10 @@ const TIPOS_EVENTO = {
     pagamento_excluido: { texto: 'Pagamento excluído', classe: 'perigo' },
     devolucao: { texto: 'Devolução', classe: 'alerta' },
     devolucao_desfeita: { texto: 'Devolução desfeita', classe: 'neutro' },
-    taxa_entrega: { texto: 'Taxa de entrega', classe: 'info' }
+    taxa_entrega: { texto: 'Taxa de entrega', classe: 'info' },
+    reserva: { texto: 'Reserva', classe: 'info' },
+    reserva_alterada: { texto: 'Reserva alterada', classe: 'neutro' },
+    reserva_cancelada: { texto: 'Reserva cancelada', classe: 'neutro' }
 };
 
 function operadorAtual() {

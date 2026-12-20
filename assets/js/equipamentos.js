@@ -81,6 +81,7 @@ function renderEquipamentos() {
     lista.innerHTML = '<div class="grid-cards">' + itens.map(p => {
         const loc = locacaoAtivaDoProduto(p.id);
         const sit = loc ? situacaoDe(loc) : null;
+        const reserva = proximaReservaDo(p.id);
         return `
             <button class="card-item" onclick="abrirDetalhesProduto('${esc(p.id)}')">
                 <div class="card-item-topo">
@@ -91,6 +92,7 @@ function renderEquipamentos() {
                 <span class="card-item-sub">Série ${esc(p.serie)}</span>
                 ${p.categoria === 'Notebooks' ? `<span class="card-item-sub">${p.temPlacaVideo ? 'Com placa de vídeo' : 'Vídeo integrado'}</span>` : ''}
                 ${loc ? `<span class="card-item-rodape">${esc(nomeClienteDe(loc))} · até ${fmtDataCurta(fimAtual(loc))}</span>` : ''}
+                ${reserva ? `<span class="card-item-rodape texto-info">Reservado ${fmtDataCurta(reserva.inicio)} → ${fmtDataCurta(reserva.fim)} · ${esc(nomeClienteDe(reserva))}</span>` : ''}
             </button>`;
     }).join('') + '</div>';
 }
@@ -106,6 +108,7 @@ function abrirDetalhesProduto(produtoId) {
             }
             modal.definirTitulo(p.nome);
             const ativa = locacaoAtivaDoProduto(p.id);
+            const reservas = reservasAtivas().filter(r => itensDe(r).some(i => i.produtoId === p.id));
             /* Locacoes em que este equipamento ja foi devolvido (inclusive devolucao parcial) */
             const historico = dados.locacoes.map(l => {
                 const item = itensDe(l).find(i => i.produtoId === p.id && i.devolucaoId);
@@ -135,6 +138,14 @@ function abrirDetalhesProduto(produtoId) {
                         <span>até ${fmtData(fimAtual(ativa))} ${badge(situacaoDe(ativa).texto, situacaoDe(ativa).classe)}</span>
                     </button>` : ''}
 
+                ${reservas.length ? `
+                    <h3 class="secao-titulo">Reservas</h3>
+                    ${reservas.map(r => `
+                        <button class="linha-link" onclick="abrirDetalhesReserva('${esc(r.id)}')">
+                            <span>${esc(nomeClienteDe(r))}</span>
+                            <span>${fmtData(r.inicio)} → ${fmtData(r.fim)} ${badge(situacaoReserva(r).texto, situacaoReserva(r).classe)}</span>
+                        </button>`).join('')}` : ''}
+
                 <h3 class="secao-titulo">Histórico (${historico.length})</h3>
                 ${historico.length ? historico.slice(0, 10).map(({ l, dataDev }) => `
                     <button class="linha-link" onclick="abrirDetalhesLocacao('${esc(l.id)}')">
@@ -145,6 +156,7 @@ function abrirDetalhesProduto(produtoId) {
                 <div class="form-actions">
                     ${p.disponivel ? `<button class="btn btn-danger-ghost" onclick="excluirProduto('${esc(p.id)}')">Excluir</button>` : ''}
                     <button class="btn" onclick="abrirFormProduto('${esc(p.id)}')">Editar</button>
+                    <button class="btn" onclick="abrirFormReserva(null, {produtoId:'${esc(p.id)}'})">Reservar</button>
                     ${p.disponivel ? `<button class="btn btn-primary" onclick="novaLocacao({produtoId:'${esc(p.id)}'})">Locar</button>` : ''}
                 </div>`;
         }
@@ -251,6 +263,9 @@ async function excluirProduto(produtoId) {
     if (!p) return;
     if (!p.disponivel || locacaoAtivaDoProduto(produtoId)) {
         return toast('Não é possível excluir um equipamento locado.', 'erro');
+    }
+    if (proximaReservaDo(produtoId)) {
+        return toast('Este equipamento tem reserva ativa. Cancele ou altere a reserva antes.', 'erro');
     }
     if (!confirm(`Excluir o equipamento "${p.nome}"? O histórico de locações será mantido.`)) return;
     /* Guarda nome e serie nas locacoes antigas para o historico continuar legivel */

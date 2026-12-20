@@ -9,6 +9,7 @@ const GRUPOS_HISTORICO = [
     ['devolucao', 'Devoluções', ['devolucao']],
     ['locacao', 'Locações', ['locacao', 'taxa_entrega']],
     ['renovacao', 'Renovações', ['renovacao']],
+    ['reserva', 'Reservas', ['reserva', 'reserva_alterada', 'reserva_cancelada']],
     ['correcao', 'Correções', ['pagamento_excluido', 'renovacao_removida', 'devolucao_desfeita']]
 ];
 
@@ -99,7 +100,7 @@ function renderHistorico() {
         if (!quem) quem = e.importado ? '<small class="muted">Antes do histórico</small>' : '—';
 
         html += `
-            <tr${existe ? ` class="clicavel" onclick="abrirDetalhesLocacao('${esc(e.locacaoId)}')"` : ''}>
+            <tr${existe ? ` class="clicavel" onclick="abrirDetalhesLocacao('${esc(e.locacaoId)}')"` : e.reservaId && reservaPorId(e.reservaId) ? ` class="clicavel" onclick="abrirDetalhesReserva('${esc(e.reservaId)}')"` : ''}>
                 <td data-label="Data"><span><strong>${fmtData(e.data)}</strong>${e.registradoEm ? `<small class="muted bloco">lançado ${horaDe(e.registradoEm)}</small>` : ''}</span></td>
                 <td data-label="Evento">${badge(tipo.texto, tipo.classe)}</td>
                 <td data-label="Equipamento"><span><strong>${esc(e.produtoNome || '—')}</strong><small class="muted bloco">${esc(e.clienteNome || '')}</small></span></td>

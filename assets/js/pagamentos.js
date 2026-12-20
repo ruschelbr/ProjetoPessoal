@@ -105,12 +105,7 @@ function definirVisaoPag(visao) {
 }
 
 function listaRecebimentos(mes) {
-    const lista = [];
-    dados.locacoes.forEach(loc => {
-        pagamentosDe(loc).forEach(pag => {
-            if (!mes || String(pag.data).slice(0, 7) === mes) lista.push({ loc, pag: { ...pag, valor: arred(pag.valor) } });
-        });
-    });
+    const lista = todosRecebimentos().filter(r => !mes || String(r.pag.data).slice(0, 7) === mes);
     return lista.sort((a, b) => String(b.pag.data).localeCompare(String(a.pag.data)) || (b.pag.criadoEm || 0) - (a.pag.criadoEm || 0));
 }
 
@@ -133,12 +128,12 @@ function tabelaRecebimentos(lista) {
                 <th>Forma</th>
                 <th class="num">Valor</th>
             </tr></thead><tbody>`;
-    lista.forEach(({ loc, pag }) => {
+    lista.forEach(({ loc, pag, reserva }) => {
         html += `
-            <tr class="clicavel" onclick="abrirDetalhesLocacao('${esc(loc.id)}')">
+            <tr class="clicavel" onclick="${reserva ? 'abrirDetalhesReserva' : 'abrirDetalhesLocacao'}('${esc(loc.id)}')">
                 <td data-label="Data">${fmtData(pag.data)}</td>
                 <td data-label="Cliente"><strong>${esc(nomeClienteDe(loc))}</strong></td>
-                <td data-label="Equipamento">${esc(nomeProdutoDe(loc))}</td>
+                <td data-label="Equipamento"><span>${esc(nomeProdutoDe(loc))}${reserva ? ' <small class="muted">· sinal de reserva</small>' : ''}</span></td>
                 <td data-label="Forma"><span>${esc(pag.forma || '—')}${pag.observacao ? `<small class="muted bloco">${esc(pag.observacao)}</small>` : ''}</span></td>
                 <td data-label="Valor" class="num texto-ok">${dinheiro(pag.valor)}</td>
             </tr>`;

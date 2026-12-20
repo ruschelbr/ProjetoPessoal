@@ -250,12 +250,17 @@ function novaLocacao(pre) {
 
     const clientesOrdenados = [...dados.clientes].sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
     const hoje = hojeISO();
+    const reserva = pre.reservaId ? reservaPorId(pre.reservaId) : null;
+    const inicioPadrao = pre.inicio || hoje;
+    const fimPadrao = pre.fim && pre.fim > inicioPadrao ? pre.fim : somarDias(inicioPadrao, 7);
+    const sinal = reserva ? totalPago(reserva) : 0;
 
     const modal = abrirModal({
-        titulo: 'Nova locação',
+        titulo: reserva ? 'Retirada da reserva' : 'Nova locação',
         tamanho: 'lg',
         corpo: `
             <form class="form" novalidate>
+                ${reserva ? `<p class="hint">Reserva de ${fmtData(reserva.inicio)} → ${fmtData(reserva.fim)}. Confira os itens, datas e valores e confirme.${sinal > 0 ? ` O sinal de <strong>${dinheiro(sinal)}</strong> já recebido entra como pagamento desta locação.` : ''}</p>` : ''}
                 <div class="field">
                     <label>Cliente *</label>
                     <select name="clienteId" required>
@@ -267,11 +272,11 @@ function novaLocacao(pre) {
                 <div class="form-grid">
                     <div class="field">
                         <label>Início *</label>
-                        <input type="date" name="inicio" value="${hoje}" required>
+                        <input type="date" name="inicio" value="${inicioPadrao}" required>
                     </div>
                     <div class="field">
                         <label>Devolução prevista *</label>
-                        <input type="date" name="fim" value="${somarDias(hoje, 7)}" required>
+                        <input type="date" name="fim" value="${fimPadrao}" required>
                     </div>
                 </div>
                 ${htmlAtalhosPrazo()}
@@ -319,7 +324,7 @@ function novaLocacao(pre) {
 
                 <div class="form-actions">
                     <button type="button" class="btn btn-ghost" data-fechar>Cancelar</button>
-                    <button type="submit" class="btn btn-primary">Confirmar locação</button>
+                    <button type="submit" class="btn btn-primary">${reserva ? 'Confirmar retirada' : 'Confirmar locação'}</button>
                 </div>
             </form>`
     });
@@ -338,7 +343,7 @@ function novaLocacao(pre) {
             return l ? `locado até ${fmtDataCurta(fimAtual(l))}` : 'indisponível';
         }
         if (typeof conflitoReserva === 'function') {
-            const r = conflitoReserva(p.id, campoInicio.value, campoFim.value);
+            const r = conflitoReserva(p.id, campoInicio.value, campoFim.value, pre.reservaId);
             if (r) return `reservado a partir de ${fmtDataCurta(r.inicio)}`;
         }
         return '';
@@ -367,6 +372,12 @@ function novaLocacao(pre) {
         itensCtl.adicionar(produtoPorId(pre.produtoId));
         seletor.render();
     }
+    /* Itens vindos de uma reserva (com o valor combinado, se houver) */
+    (pre.itens || []).forEach(it => {
+        const p = produtoPorId(it.produtoId);
+        if (p && !bloqueio(p)) itensCtl.adicionar(p, it.valor > 0 ? it.valor : null);
+    });
+    if (pre.itens) seletor.render();
 
     function taxaEntrega() {
         return form.comEntrega.checked ? arred(form.taxaEntrega.value) : 0;
@@ -478,23 +489,38 @@ function novaLocacao(pre) {
             if (pag === false) return;
             if (pag) locacao.pagamentos = { [pag.id]: pag };
         }
+        if (pre.observacoes && !locacao.observacoes) locacao.observacoes = pre.observacoes;
+        if (pre.reservaId) {
+            const r = reservaPorId(pre.reservaId);
+            if (!r || r.status !== 'ativa') return toast('Esta reserva não está mais ativa.', 'erro');
+            /* Sinal recebido na reserva passa a ser pagamento da locacao (mesmo id, sem duplicar no historico) */
+            pagamentosDe(r).forEach(p => {
+                locacao.pagamentos = locacao.pagamentos || {};
+                locacao.pagamentos[p.id] = { ...p, observacao: p.observacao || 'Sinal da reserva' };
+            });
+            locacao.reservaId = r.id;
+        }
 
         const atualizacoes = { ['locacoes/' + id]: locacao };
         itens.forEach(it => {
             atualizacoes['produtos/' + it.produtoId + '/disponivel'] = false;
             atualizacoes['produtos/' + it.produtoId + '/locacaoId'] = id;
         });
-        if (pre.reservaId && typeof camposConversaoReserva === 'function') {
-            Object.assign(atualizacoes, camposConversaoReserva(pre.reservaId, id));
+        if (pre.reservaId) {
+            const base = 'reservas/' + pre.reservaId + '/';
+            atualizacoes[base + 'status'] = 'convertida';
+            atualizacoes[base + 'locacaoId'] = id;
+            atualizacoes[base + 'convertidaEm'] = Date.now();
         }
         adicionarEvento(atualizacoes, 'locacao', locacao, {
             data: periodo.inicio,
             valor: arred(total + taxa),
             detalhe: `Preço 1: ${fmtData(periodo.inicio)} → ${fmtData(periodo.fim)} · ` +
                 itens.map(i => `${i.nome} (${dinheiro(i.valor)})`).join(', ') +
-                (taxa > 0 ? ` · entrega ${dinheiro(taxa)}${locacao.taxaEntrega.endereco ? ' em ' + locacao.taxaEntrega.endereco : ''}` : '')
+                (taxa > 0 ? ` · entrega ${dinheiro(taxa)}${locacao.taxaEntrega.endereco ? ' em ' + locacao.taxaEntrega.endereco : ''}` : '') +
+                (pre.reservaId ? ' · retirada da reserva' : '')
         });
-        toArray(locacao.pagamentos).forEach(pag => {
+        toArray(locacao.pagamentos).filter(pag => !pre.reservaId || !(reservaPorId(pre.reservaId).pagamentos || {})[pag.id]).forEach(pag => {
             adicionarEvento(atualizacoes, 'pagamento', locacao, {
                 data: pag.data, valor: pag.valor, forma: pag.forma,
                 recebidoPor: pag.recebidoPor, pagamentoId: pag.id, detalhe: pag.observacao

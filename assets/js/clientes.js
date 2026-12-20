@@ -66,6 +66,7 @@ function abrirDetalhesCliente(clienteId) {
             const anteriores = todas.filter(l => !l.ativo).sort((a, b) => String(b.dataDevolucaoReal || '').localeCompare(String(a.dataDevolucaoReal || '')));
             const saldo = arred(todas.reduce((s, l) => s + Math.max(0, saldoDe(l)), 0));
             const wpp = linkWhatsApp(c.telefone);
+            const reservasCli = reservasAtivas().filter(r => r.clienteId === c.id);
 
             const linhaLoc = l => {
                 const sit = situacaoDe(l);
@@ -90,13 +91,22 @@ function abrirDetalhesCliente(clienteId) {
                 <h3 class="secao-titulo">Locações ativas (${ativas.length})</h3>
                 ${ativas.length ? ativas.map(linhaLoc).join('') : '<p class="muted">Nenhuma locação ativa.</p>'}
 
+                ${reservasCli.length ? `
+                    <h3 class="secao-titulo">Reservas (${reservasCli.length})</h3>
+                    ${reservasCli.map(r => `
+                        <button class="linha-link" onclick="abrirDetalhesReserva('${esc(r.id)}')">
+                            <span><strong>${esc(nomeProdutoDe(r))}</strong><small class="muted bloco">${fmtData(r.inicio)} → ${fmtData(r.fim)}</small></span>
+                            <span class="linha-link-dir">${badge(situacaoReserva(r).texto, situacaoReserva(r).classe)}</span>
+                        </button>`).join('')}` : ''}
+
                 ${anteriores.length ? `
                     <h3 class="secao-titulo">Locações anteriores (${anteriores.length})</h3>
                     ${anteriores.slice(0, 15).map(linhaLoc).join('')}` : ''}
 
                 <div class="form-actions">
-                    ${!todas.length ? `<button class="btn btn-danger-ghost" onclick="excluirCliente('${esc(c.id)}')">Excluir</button>` : ''}
+                    ${!todas.length && !dados.reservas.some(r => r.clienteId === c.id) ? `<button class="btn btn-danger-ghost" onclick="excluirCliente('${esc(c.id)}')">Excluir</button>` : ''}
                     <button class="btn" onclick="abrirFormCliente('${esc(c.id)}')">Editar</button>
+                    <button class="btn" onclick="abrirFormReserva(null, {clienteId:'${esc(c.id)}'})">Nova reserva</button>
                     <button class="btn btn-primary" onclick="novaLocacao({clienteId:'${esc(c.id)}'})">Nova locação</button>
                 </div>`;
         }
@@ -178,6 +188,9 @@ async function excluirCliente(clienteId) {
     if (!c) return;
     if (dados.locacoes.some(l => l.clienteId === clienteId)) {
         return toast('Este cliente possui locações registradas e não pode ser excluído.', 'erro');
+    }
+    if (dados.reservas.some(r => r.clienteId === clienteId)) {
+        return toast('Este cliente possui reservas registradas e não pode ser excluído.', 'erro');
     }
     if (!confirm(`Excluir o cliente "${c.nome}"?`)) return;
     try {

@@ -36,6 +36,7 @@
                     <a class="nav-tab" data-rota="clientes" href="#clientes">Clientes</a>
                     <a class="nav-tab" data-rota="pagamentos" href="#pagamentos">Pagamentos</a>
                     <a class="nav-tab" data-rota="devolucoes" href="#devolucoes">Devoluções</a>
+                    <a class="nav-tab" data-rota="reservas" href="#reservas">Reservas <span id="navContadorReservas" class="nav-contador" hidden>0</span></a>
                     <a class="nav-tab" data-rota="historico" href="#historico">Histórico</a>
                 </nav>
                 <div class="topbar-acoes">
@@ -58,6 +59,7 @@
                 </div>
                 <div id="dashboardStats" class="stats"></div>
                 <div id="dashboardAlertas"></div>
+                <div id="dashboardReservas"></div>
                 <div class="card">
                     <div class="card-header">
                         <h2>Locações ativas</h2>
@@ -125,6 +127,24 @@
                 </div>
             </section>
 
+            <!-- Reservas -->
+            <section id="view-reservas" class="view">
+                <div class="page-header">
+                    <div>
+                        <h1>Reservas</h1>
+                        <p class="muted">Equipamentos guardados para uma data. Ficam disponíveis até o dia da retirada.</p>
+                    </div>
+                    <button class="btn btn-primary" onclick="abrirFormReserva()">Nova reserva</button>
+                </div>
+                <div class="toolbar">
+                    <input type="search" id="buscaReservas" placeholder="Buscar por cliente ou equipamento..." autocomplete="off">
+                    <div class="chips" id="filtroReservas"></div>
+                </div>
+                <div class="card">
+                    <div id="listaReservas"></div>
+                </div>
+            </section>
+
             <!-- Historico -->
             <section id="view-historico" class="view">
                 <div class="page-header">
@@ -161,6 +181,7 @@
     <script src="assets/js/clientes.js"></script>
     <script src="assets/js/pagamentos.js"></script>
     <script src="assets/js/devolucoes.js"></script>
+    <script src="assets/js/reservas.js"></script>
     <script src="assets/js/historico.js"></script>
 </body>
 </html>

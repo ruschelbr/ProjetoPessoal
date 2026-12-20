@@ -72,8 +72,7 @@ function renderDashboard() {
     const emLocacao = arred(ativas.reduce((s, l) => s + totalDevido(l), 0));
     const aReceber = arred(dados.locacoes.reduce((s, l) => s + Math.max(0, saldoDe(l)), 0));
     const mesAtual = hojeISO().slice(0, 7);
-    const recebidoMes = arred(dados.locacoes.reduce((s, l) =>
-        s + pagamentosDe(l).filter(p => String(p.data).slice(0, 7) === mesAtual).reduce((t, p) => t + (Number(p.valor) || 0), 0), 0));
+    const recebidoMes = arred(todosRecebimentos().filter(r => String(r.pag.data).slice(0, 7) === mesAtual).reduce((s, r) => s + r.pag.valor, 0));
 
     statsEl.innerHTML =
         cartaoStat('Locações ativas', ativas.length, dinheiro(emLocacao) + ' contratados') +
@@ -82,6 +81,8 @@ function renderDashboard() {
         cartaoStat('Recebido no mês', dinheiro(recebidoMes), new Date().toLocaleDateString('pt-BR', { month: 'long' }));
 
     if (alertasEl && typeof renderAlertas === 'function') renderAlertas(alertasEl, ativas);
+    const reservasEl = document.getElementById('dashboardReservas');
+    if (reservasEl && typeof renderAlertasReservas === 'function') renderAlertasReservas(reservasEl);
 
     listaEl.innerHTML = tabelaLocacoesAtivas(ativas, {
         vazio: 'Nenhuma locação ativa no momento.'

@@ -62,6 +62,7 @@ a { color: inherit; }
 .texto-ok { color: var(--ok); }
 .texto-alerta { color: var(--alerta); }
 .texto-perigo { color: var(--perigo); }
+.texto-info { color: var(--info); }
 
 /* =========================================================
    Botoes
