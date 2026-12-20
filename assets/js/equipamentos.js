@@ -11,8 +11,9 @@ function renderFiltrosEquipamentos() {
 
     dispEl.innerHTML = [
         ['todos', 'Todos', contar(() => true)],
-        ['disponivel', 'Disponíveis', contar(p => p.disponivel)],
-        ['locado', 'Locados', contar(p => !p.disponivel)]
+        ['disponivel', 'Disponíveis', contar(p => p.disponivel && !p.manutencao)],
+        ['locado', 'Locados', contar(p => !p.disponivel)],
+        ['manutencao', 'Em manutenção', contar(p => p.manutencao)]
     ].map(([v, t, n]) => `<button class="chip${filtrosEquip.disponibilidade === v ? ' active' : ''}" onclick="definirFiltroEquip('disponibilidade','${v}')">${t} <small>${n}</small></button>`).join('');
 
     let html = '<div class="chips">';
@@ -63,7 +64,8 @@ function renderEquipamentos() {
 
     const termo = normalizar(document.getElementById('buscaEquipamentos').value);
     let itens = dados.produtos;
-    if (filtrosEquip.disponibilidade === 'disponivel') itens = itens.filter(p => p.disponivel);
+    if (filtrosEquip.disponibilidade === 'disponivel') itens = itens.filter(p => p.disponivel && !p.manutencao);
+    if (filtrosEquip.disponibilidade === 'manutencao') itens = itens.filter(p => p.manutencao);
     if (filtrosEquip.disponibilidade === 'locado') itens = itens.filter(p => !p.disponivel);
     if (filtrosEquip.categoria) itens = itens.filter(p => p.categoria === filtrosEquip.categoria);
     if (filtrosEquip.subcategoria) itens = itens.filter(p => p.subcategoria === filtrosEquip.subcategoria);
@@ -86,11 +88,12 @@ function renderEquipamentos() {
             <button class="card-item" onclick="abrirDetalhesProduto('${esc(p.id)}')">
                 <div class="card-item-topo">
                     <span class="card-item-cat">${esc(labelCategoria(p))}</span>
-                    ${p.disponivel ? badge('Disponível', 'ok') : badge('Locado', sit && sit.chave !== 'emdia' ? sit.classe : 'neutro')}
+                    ${p.manutencao ? badge('Manutenção', 'alerta') : p.disponivel ? badge('Disponível', 'ok') : badge('Locado', sit && sit.chave !== 'emdia' ? sit.classe : 'neutro')}
                 </div>
                 <strong class="card-item-titulo">${esc(p.nome)}</strong>
                 <span class="card-item-sub">Série ${esc(p.serie)}</span>
                 ${p.categoria === 'Notebooks' ? `<span class="card-item-sub">${p.temPlacaVideo ? 'Com placa de vídeo' : 'Vídeo integrado'}</span>` : ''}
+                ${p.manutencao ? `<span class="card-item-rodape texto-alerta">${esc(p.manutencao.motivo || 'Em manutenção')} · desde ${fmtDataCurta(p.manutencao.inicio)}</span>` : ''}
                 ${loc ? `<span class="card-item-rodape">${esc(nomeClienteDe(loc))} · até ${fmtDataCurta(fimAtual(loc))}</span>` : ''}
                 ${reserva ? `<span class="card-item-rodape texto-info">Reservado ${fmtDataCurta(reserva.inicio)} → ${fmtDataCurta(reserva.fim)} · ${esc(nomeClienteDe(reserva))}</span>` : ''}
             </button>`;
@@ -122,7 +125,7 @@ function abrirDetalhesProduto(produtoId) {
                     <div>
                         <div class="muted">${esc(labelCategoria(p))}</div>
                     </div>
-                    <div>${p.disponivel ? badge('Disponível', 'ok') : badge('Locado', 'neutro')}</div>
+                    <div>${p.manutencao ? badge('Em manutenção', 'alerta') : p.disponivel ? badge('Disponível', 'ok') : badge('Locado', 'neutro')}</div>
                 </div>
                 <div class="info-grid">
                     ${linhaInfo('Número de série', esc(p.serie))}
@@ -137,6 +140,8 @@ function abrirDetalhesProduto(produtoId) {
                         <span>${esc(nomeClienteDe(ativa))}</span>
                         <span>até ${fmtData(fimAtual(ativa))} ${badge(situacaoDe(ativa).texto, situacaoDe(ativa).classe)}</span>
                     </button>` : ''}
+
+                ${htmlManutencaoProduto(p)}
 
                 ${reservas.length ? `
                     <h3 class="secao-titulo">Reservas</h3>
@@ -156,8 +161,9 @@ function abrirDetalhesProduto(produtoId) {
                 <div class="form-actions">
                     ${p.disponivel ? `<button class="btn btn-danger-ghost" onclick="excluirProduto('${esc(p.id)}')">Excluir</button>` : ''}
                     <button class="btn" onclick="abrirFormProduto('${esc(p.id)}')">Editar</button>
+                    ${p.disponivel && !p.manutencao ? `<button class="btn" onclick="abrirEnviarManutencao('${esc(p.id)}')">Manutenção</button>` : ''}
                     <button class="btn" onclick="abrirFormReserva(null, {produtoId:'${esc(p.id)}'})">Reservar</button>
-                    ${p.disponivel ? `<button class="btn btn-primary" onclick="novaLocacao({produtoId:'${esc(p.id)}'})">Locar</button>` : ''}
+                    ${p.disponivel && !p.manutencao ? `<button class="btn btn-primary" onclick="novaLocacao({produtoId:'${esc(p.id)}'})">Locar</button>` : ''}
                 </div>`;
         }
     });

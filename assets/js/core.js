@@ -513,7 +513,9 @@ const TIPOS_EVENTO = {
     taxa_entrega: { texto: 'Taxa de entrega', classe: 'info' },
     reserva: { texto: 'Reserva', classe: 'info' },
     reserva_alterada: { texto: 'Reserva alterada', classe: 'neutro' },
-    reserva_cancelada: { texto: 'Reserva cancelada', classe: 'neutro' }
+    reserva_cancelada: { texto: 'Reserva cancelada', classe: 'neutro' },
+    manutencao: { texto: 'Manutenção', classe: 'alerta' },
+    manutencao_fim: { texto: 'Manutenção finalizada', classe: 'ok' }
 };
 
 function operadorAtual() {

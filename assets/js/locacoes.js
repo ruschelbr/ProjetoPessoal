@@ -202,7 +202,7 @@ function montarSeletorEquip(container, opcoes) {
 
     function render() {
         const termo = normalizar(busca.value);
-        let itens = dados.produtos.filter(p => !p.manutencao || opcoes.selecionado(p.id));
+        let itens = dados.produtos;
         if (cat.value) itens = itens.filter(p => p.categoria === cat.value);
         if (termo) itens = itens.filter(p => normalizar(p.nome + ' ' + p.serie + ' ' + labelCategoria(p)).includes(termo));
         const comStatus = itens.map(p => ({ p, bloqueio: opcoes.bloqueio(p) }))
@@ -921,11 +921,11 @@ function abrirDevolucao(locacaoId) {
             const produto = produtoPorId(i.produtoId);
             if (!produto || (produto.locacaoId && produto.locacaoId !== locacaoId)) return;
             atualizacoes['produtos/' + produto.id + '/locacaoId'] = null;
-            if (paraManutencao.includes(i.chave) && typeof camposEntrarManutencao === 'function') {
-                Object.assign(atualizacoes, camposEntrarManutencao(produto, manutCtl.motivo(i.chave)));
-                atualizacoes['produtos/' + produto.id + '/disponivel'] = true;
-            } else {
-                atualizacoes['produtos/' + produto.id + '/disponivel'] = true;
+            atualizacoes['produtos/' + produto.id + '/disponivel'] = true;
+            if (paraManutencao.includes(i.chave) && typeof camposEntrarManutencao === 'function' && !produto.manutencao) {
+                camposEntrarManutencao(atualizacoes, produto, manutCtl.motivo(i.chave), {
+                    data: form.data.value, origem: 'devolucao', locacaoId, clienteNome: nomeClienteDe(atual)
+                });
             }
         });
 
