@@ -111,7 +111,7 @@ function montarAjusteDevolucao(container, loc, obterData, aoMudar) {
             const desconto = arred(contratado - proporcional);
             if (desconto > 0) {
                 html += `<button type="button" class="sugestao" data-t="desconto" data-v="${desconto}" data-m="Devolução antecipada (${usados} ${plural(usados, 'dia')} usados)">
-                    Cobrar só os ${usados} ${plural(usados, 'dia')} usados: <strong>${dinheiro(contratado - desconto)}</strong> <span class="muted">(desconto de ${dinheiro(desconto)})</span>
+                    Cobrar só os ${usados} ${plural(usados, 'dia')} usados: <strong>${dinheiro(totalSemAjuste(loc) - desconto)}</strong> <span class="muted">(desconto de ${dinheiro(desconto)})</span>
                 </button>`;
             }
         }

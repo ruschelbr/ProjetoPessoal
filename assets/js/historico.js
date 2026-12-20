@@ -7,7 +7,7 @@ const GRUPOS_HISTORICO = [
     ['todos', 'Tudo', null],
     ['pagamento', 'Pagamentos', ['pagamento']],
     ['devolucao', 'Devoluções', ['devolucao']],
-    ['locacao', 'Locações', ['locacao']],
+    ['locacao', 'Locações', ['locacao', 'taxa_entrega']],
     ['renovacao', 'Renovações', ['renovacao']],
     ['correcao', 'Correções', ['pagamento_excluido', 'renovacao_removida', 'devolucao_desfeita']]
 ];

@@ -511,6 +511,10 @@ textarea { resize: vertical; min-height: 60px; }
 }
 .sugestao:hover { border-color: var(--primary); }
 
+/* Entrega na nova locacao */
+.check-linha { margin: -4px 0 12px; min-height: 0; }
+.entrega-box { background: var(--surface-2); border-radius: var(--radius-sm); padding: 14px 14px 0; margin-bottom: 16px; }
+
 /* Log do historico */
 .tabela-log td { vertical-align: top; }
 .log-detalhe { max-width: 320px; color: var(--muted); font-size: 13px; }

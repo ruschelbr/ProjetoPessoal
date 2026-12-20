@@ -185,8 +185,18 @@ function ajusteDe(loc) {
     return 0;
 }
 
+/* Taxa de entrega cobrada a parte dos periodos. */
+function taxaEntregaDe(loc) {
+    return loc.taxaEntrega ? arred(loc.taxaEntrega.valor) : 0;
+}
+
+/* Periodos + taxa de entrega (antes de desconto/acrescimo da devolucao). */
+function totalSemAjuste(loc) {
+    return arred(totalContratado(loc) + taxaEntregaDe(loc));
+}
+
 function totalDevido(loc) {
-    return arred(totalContratado(loc) + ajusteDe(loc));
+    return arred(totalSemAjuste(loc) + ajusteDe(loc));
 }
 
 function pagamentosDe(loc) {
@@ -338,7 +348,8 @@ const TIPOS_EVENTO = {
     pagamento: { texto: 'Pagamento', classe: 'ok' },
     pagamento_excluido: { texto: 'Pagamento excluído', classe: 'perigo' },
     devolucao: { texto: 'Devolução', classe: 'alerta' },
-    devolucao_desfeita: { texto: 'Devolução desfeita', classe: 'neutro' }
+    devolucao_desfeita: { texto: 'Devolução desfeita', classe: 'neutro' },
+    taxa_entrega: { texto: 'Taxa de entrega', classe: 'info' }
 };
 
 function operadorAtual() {

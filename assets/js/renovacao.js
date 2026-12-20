@@ -59,7 +59,7 @@ function abrirRenovacao(locacaoId) {
     function atualizar() {
         const dias = obterDias();
         const v = valores.ler();
-        const totalAnterior = totalContratado(loc);
+        const totalAnterior = totalSemAjuste(loc);
 
         let html = '';
         periodos.forEach((p, i) => {
@@ -116,11 +116,11 @@ function abrirRenovacao(locacaoId) {
         const atualizacoes = prefixar('locacoes/' + locacaoId + '/', resumo);
         adicionarEvento(atualizacoes, 'renovacao', atual, {
             valor: novo.valor,
-            detalhe: `Preço ${resumo.periodos.length}: ${fmtData(novo.inicio)} → ${fmtData(novo.fim)} · novo total ${dinheiro(resumo.valorTotal)}`
+            detalhe: `Preço ${resumo.periodos.length}: ${fmtData(novo.inicio)} → ${fmtData(novo.fim)} · novo total ${dinheiro(resumo.valorTotal + taxaEntregaDe(atual))}`
         });
 
         const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes),
-            `Renovada até ${fmtData(novo.fim)} · total ${dinheiro(resumo.valorTotal)}`);
+            `Renovada até ${fmtData(novo.fim)} · total ${dinheiro(resumo.valorTotal + taxaEntregaDe(atual))}`);
         if (ok) modal.fechar();
     });
 }

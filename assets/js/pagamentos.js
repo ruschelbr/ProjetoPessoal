@@ -310,7 +310,7 @@ function lerPagamentoInicial(form) {
         toast('Valor recebido inválido.', 'erro');
         return false;
     }
-    const total = arred(form.valorTotal.value);
+    const total = arred(arred(form.valorTotal.value) + (form.comEntrega && form.comEntrega.checked ? arred(form.taxaEntrega.value) : 0));
     if (valor > total && !confirm(`O valor recebido (${dinheiro(valor)}) é maior que o total (${dinheiro(total)}). Continuar?`)) return false;
     return {
         id: novoId(),
