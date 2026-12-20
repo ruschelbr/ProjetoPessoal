@@ -1,0 +1,342 @@
+'use strict';
+
+/* =========================================================
+   Configuracao geral
+   ========================================================= */
+
+const SENHA_PADRAO = '140906';
+const DIAS_AVISO = 3; // avisar no painel quando faltar ate X dias para vencer
+
+const FORMAS_PAGAMENTO = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Transferência', 'Boleto', 'Outro'];
+const CONDICOES = ['Perfeito', 'Pequenos danos', 'Danificado'];
+const TAMANHO_MAX_CONTRATO = 5 * 1024 * 1024; // 5 MB
+
+const CATEGORIAS = {
+    'Notebooks': ['I3', 'I5', 'I7', 'Ryzen', 'MacBook'],
+    'Tablets': ['Samsung Tab A', 'Samsung S6', 'Samsung S10'],
+    'Impressoras': ['Multifuncional Color Cânon 3110', 'Multifuncional Laser'],
+    'Monitores': ['19"', '20"', '21"'],
+    'TVs': ['43 polegadas', '55 polegadas'],
+    'Celulares': ['iPhone 15 Pro Max', 'iPhone 15 Pro'],
+    'Projetores': ['Epson'],
+    'Telas de Projeção': []
+};
+
+/* =========================================================
+   Utilitarios
+   ========================================================= */
+
+function esc(valor) {
+    return String(valor === undefined || valor === null ? '' : valor).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+}
+
+function arred(valor) {
+    return Math.round((Number(valor) || 0) * 100) / 100;
+}
+
+const formatoMoeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+function dinheiro(valor) {
+    return formatoMoeda.format(arred(valor));
+}
+
+function normalizar(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function toArray(valor) {
+    if (!valor) return [];
+    const lista = Array.isArray(valor) ? valor : Object.values(valor);
+    return lista.filter(Boolean);
+}
+
+/* Datas sempre no formato 'AAAA-MM-DD' e tratadas no fuso local.
+   (new Date('2026-01-10') interpreta como UTC e no Brasil mostra o dia anterior.) */
+
+function isoDe(data) {
+    const y = data.getFullYear();
+    const m = String(data.getMonth() + 1).padStart(2, '0');
+    const d = String(data.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function hojeISO() {
+    return isoDe(new Date());
+}
+
+function dataDe(iso) {
+    if (!iso) return null;
+    const partes = String(iso).slice(0, 10).split('-').map(Number);
+    if (partes.length !== 3 || partes.some(isNaN)) return null;
+    return new Date(partes[0], partes[1] - 1, partes[2]);
+}
+
+function fmtData(iso) {
+    const d = dataDe(iso);
+    return d ? d.toLocaleDateString('pt-BR') : '—';
+}
+
+function fmtDataCurta(iso) {
+    const d = dataDe(iso);
+    return d ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '—';
+}
+
+function somarDias(iso, dias) {
+    const d = dataDe(iso) || new Date();
+    d.setDate(d.getDate() + dias);
+    return isoDe(d);
+}
+
+function somarMeses(iso, meses) {
+    const d = dataDe(iso) || new Date();
+    const dia = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + meses);
+    const ultimoDia = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(dia, ultimoDia));
+    return isoDe(d);
+}
+
+function diasEntre(isoA, isoB) {
+    const a = dataDe(isoA);
+    const b = dataDe(isoB);
+    if (!a || !b) return 0;
+    const utcA = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+    const utcB = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+    return Math.round((utcB - utcA) / 86400000);
+}
+
+function plural(n, singular, pluralTxt) {
+    return n === 1 ? singular : (pluralTxt || singular + 's');
+}
+
+/* =========================================================
+   Dados em memoria
+   ========================================================= */
+
+const dados = {
+    produtos: [],
+    clientes: [],
+    locacoes: [],
+    carregado: { produtos: false, clientes: false, locacoes: false }
+};
+
+function dadosProntos() {
+    return dados.carregado.produtos && dados.carregado.clientes && dados.carregado.locacoes;
+}
+
+function produtoPorId(id) { return dados.produtos.find(p => p.id === id) || null; }
+function clientePorId(id) { return dados.clientes.find(c => c.id === id) || null; }
+function locacaoPorId(id) { return dados.locacoes.find(l => l.id === id) || null; }
+
+/* =========================================================
+   Regras da locacao (periodos, valores, pagamentos)
+   ========================================================= */
+
+/* Cada locacao tem uma lista de periodos: { inicio, fim, valor, valorDiario }.
+   Locacoes antigas (antes dos periodos) viram um unico periodo automaticamente. */
+function periodosDe(loc) {
+    const lista = toArray(loc.periodos).map(p => ({ ...p, valor: arred(p.valor) }));
+    if (lista.length) {
+        return lista.sort((a, b) => String(a.inicio || '').localeCompare(String(b.inicio || '')));
+    }
+    return [{
+        inicio: loc.dataLocacao,
+        fim: loc.dataDevolucao,
+        valor: arred(loc.valorTotal),
+        valorDiario: loc.valorDiario || null,
+        legado: true
+    }];
+}
+
+/* Periodos prontos para salvar (sem marcacoes internas e sem campos vazios). */
+function periodosParaGravar(loc) {
+    return periodosDe(loc).map(p => {
+        const limpo = {};
+        Object.keys(p).forEach(k => {
+            if (k !== 'legado' && p[k] !== undefined) limpo[k] = p[k];
+        });
+        return limpo;
+    });
+}
+
+function inicioDe(loc) {
+    return periodosDe(loc)[0].inicio || loc.dataLocacao;
+}
+
+function fimAtual(loc) {
+    const p = periodosDe(loc);
+    return p[p.length - 1].fim || loc.dataDevolucao;
+}
+
+function totalContratado(loc) {
+    return arred(periodosDe(loc).reduce((s, p) => s + (Number(p.valor) || 0), 0));
+}
+
+/* Ajuste aplicado na devolucao (desconto negativo, acrescimo positivo).
+   Locacoes antigas devolvidas guardavam multa em valorFinal. */
+function ajusteDe(loc) {
+    if (loc.ajuste !== undefined && loc.ajuste !== null) return arred(loc.ajuste);
+    if (!loc.ativo && !loc.periodos && loc.valorFinal !== undefined && loc.valorFinal !== null) {
+        return arred(Number(loc.valorFinal) - Number(loc.valorTotal || 0));
+    }
+    return 0;
+}
+
+function totalDevido(loc) {
+    return arred(totalContratado(loc) + ajusteDe(loc));
+}
+
+function pagamentosDe(loc) {
+    return toArray(loc.pagamentos).sort((a, b) =>
+        String(a.data || '').localeCompare(String(b.data || '')) || (a.criadoEm || 0) - (b.criadoEm || 0));
+}
+
+function totalPago(loc) {
+    return arred(pagamentosDe(loc).reduce((s, p) => s + (Number(p.valor) || 0), 0));
+}
+
+function saldoDe(loc) {
+    return arred(totalDevido(loc) - totalPago(loc));
+}
+
+function diasParaVencer(loc) {
+    return diasEntre(hojeISO(), fimAtual(loc));
+}
+
+function situacaoDe(loc) {
+    if (!loc.ativo) return { chave: 'devolvida', texto: 'Devolvida', classe: 'neutro' };
+    const d = diasParaVencer(loc);
+    if (d < 0) return { chave: 'vencida', texto: `Vencida há ${-d} ${plural(-d, 'dia')}`, classe: 'perigo' };
+    if (d === 0) return { chave: 'vencendo', texto: 'Vence hoje', classe: 'alerta' };
+    if (d <= DIAS_AVISO) return { chave: 'vencendo', texto: `Vence em ${d} ${plural(d, 'dia')}`, classe: 'alerta' };
+    return { chave: 'emdia', texto: `Faltam ${d} dias`, classe: 'ok' };
+}
+
+function statusPagamento(loc) {
+    const saldo = saldoDe(loc);
+    if (saldo < 0) return { chave: 'quitado', texto: 'Crédito ' + dinheiro(-saldo), classe: 'info' };
+    if (saldo === 0) return { chave: 'quitado', texto: 'Quitado', classe: 'ok' };
+    if (totalPago(loc) > 0) return { chave: 'parcial', texto: 'Parcial', classe: 'alerta' };
+    return { chave: 'pendente', texto: 'Pendente', classe: 'perigo' };
+}
+
+function nomeProdutoDe(loc) {
+    const p = produtoPorId(loc.produtoId);
+    return p ? p.nome : (loc.produtoNome || 'Equipamento removido');
+}
+
+function nomeClienteDe(loc) {
+    const c = clientePorId(loc.clienteId);
+    return c ? c.nome : (loc.clienteNome || 'Cliente removido');
+}
+
+function labelCategoria(p) {
+    if (!p) return '';
+    let label = p.categoria || '';
+    if (p.subcategoria && p.subcategoria !== p.categoria) label += ' · ' + p.subcategoria;
+    if (p.categoria === 'Notebooks' && p.ram) label += ' · ' + p.ram + 'GB';
+    return label;
+}
+
+/* Campos normalizados gravados junto com os periodos, para manter compatibilidade. */
+function camposResumo(periodos) {
+    const ordenados = [...periodos].sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
+    const total = arred(ordenados.reduce((s, p) => s + (Number(p.valor) || 0), 0));
+    const dias = diasEntre(ordenados[0].inicio, ordenados[ordenados.length - 1].fim);
+    return {
+        periodos: ordenados,
+        dataLocacao: ordenados[0].inicio,
+        dataDevolucao: ordenados[ordenados.length - 1].fim,
+        valorTotal: total,
+        valorDiario: dias > 0 ? arred(total / dias) : total
+    };
+}
+
+/* =========================================================
+   Firebase
+   ========================================================= */
+
+let db = null;
+let conectado = true;
+
+function iniciarFirebase() {
+    if (!window.FIREBASE_CONFIG || typeof firebase === 'undefined') {
+        console.warn('Configuracao do Firebase nao encontrada.');
+        return false;
+    }
+    if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
+    db = firebase.database();
+    return true;
+}
+
+function novoId() {
+    return db.ref().push().key;
+}
+
+/* Escuta produtos, clientes e locacoes em tempo real. O SDK baixa uma vez
+   e depois recebe apenas as alteracoes. Contratos (arquivos) nunca sao baixados aqui. */
+function escutarDados(aoMudar) {
+    ['produtos', 'clientes', 'locacoes'].forEach(chave => {
+        db.ref(chave).on('value', snap => {
+            const valor = snap.val() || {};
+            dados[chave] = Object.keys(valor).map(id => ({ ...valor[id], id: valor[id].id || id }));
+            dados.carregado[chave] = true;
+            aoMudar(chave);
+        }, err => {
+            console.error('Erro ao ler ' + chave + ':', err);
+            toast('Sem permissão para ler os dados (' + chave + ').', 'erro');
+        });
+    });
+
+    db.ref('.info/connected').on('value', snap => {
+        conectado = snap.val() === true;
+        atualizarIndicadorConexao();
+    });
+}
+
+/* Grava varios caminhos de uma vez (tudo ou nada).
+   Se estiver offline, o Firebase guarda localmente e sincroniza depois. */
+function gravar(atualizacoes) {
+    return new Promise((resolve, reject) => {
+        let finalizado = false;
+        const timer = setTimeout(() => {
+            if (finalizado) return;
+            finalizado = true;
+            resolve({ pendente: true });
+        }, 8000);
+
+        db.ref().update(atualizacoes).then(() => {
+            if (finalizado) return;
+            finalizado = true;
+            clearTimeout(timer);
+            resolve({ pendente: false });
+        }).catch(err => {
+            clearTimeout(timer);
+            if (finalizado) {
+                toast('Uma alteração não foi salva: ' + err.message, 'erro');
+                return;
+            }
+            finalizado = true;
+            reject(err);
+        });
+    });
+}
+
+/* Indexa uma unica vez quais locacoes possuem contrato,
+   para nao precisar baixar todos os arquivos em cada acesso. */
+function indexarContratosUmaVez() {
+    db.ref('meta/contratosIndexados').once('value').then(snap => {
+        if (snap.val() === true) return;
+        return db.ref('contratos').once('value').then(contratosSnap => {
+            const existentes = contratosSnap.val() || {};
+            const atualizacoes = { 'meta/contratosIndexados': true };
+            dados.locacoes.forEach(loc => {
+                const tem = !!existentes[loc.id];
+                if (!!loc.temContrato !== tem) atualizacoes['locacoes/' + loc.id + '/temContrato'] = tem;
+            });
+            return db.ref().update(atualizacoes);
+        });
+    }).catch(err => console.warn('Indexacao de contratos nao realizada:', err.message));
+}

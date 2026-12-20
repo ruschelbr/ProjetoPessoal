@@ -1,0 +1,91 @@
+'use strict';
+
+function cartaoStat(rotulo, valor, sub, classe) {
+    return `
+        <div class="stat${classe ? ' stat-' + classe : ''}">
+            <span class="stat-rotulo">${esc(rotulo)}</span>
+            <strong class="stat-valor">${valor}</strong>
+            ${sub ? `<span class="stat-sub">${sub}</span>` : ''}
+        </div>`;
+}
+
+function locacoesAtivasOrdenadas() {
+    return dados.locacoes
+        .filter(l => l.ativo)
+        .sort((a, b) => String(fimAtual(a)).localeCompare(String(fimAtual(b))));
+}
+
+/* Tabela de locacoes reutilizada no painel e na aba de devolucoes. */
+function tabelaLocacoesAtivas(lista, opcoes) {
+    opcoes = opcoes || {};
+    if (!lista.length) return vazio(opcoes.vazio || 'Nenhuma locação ativa.');
+    let html = `
+        <div class="tabela-wrap"><table class="tabela">
+            <thead><tr>
+                <th>Equipamento</th>
+                <th>Cliente</th>
+                <th>Vencimento</th>
+                <th class="num">Total</th>
+                <th class="num">Saldo</th>
+                <th></th>
+            </tr></thead><tbody>`;
+    lista.forEach(loc => {
+        const sit = situacaoDe(loc);
+        const saldo = saldoDe(loc);
+        const nPeriodos = periodosDe(loc).length;
+        const id = esc(loc.id);
+        html += `
+            <tr class="clicavel" onclick="abrirDetalhesLocacao('${id}')">
+                <td data-label="Equipamento"><strong>${esc(nomeProdutoDe(loc))}</strong></td>
+                <td data-label="Cliente">${esc(nomeClienteDe(loc))}</td>
+                <td data-label="Vencimento"><span>${fmtData(fimAtual(loc))} ${badge(sit.texto, sit.classe)}</span></td>
+                <td data-label="Total" class="num"><span>${dinheiro(totalDevido(loc))}${nPeriodos > 1 ? `<small class="muted bloco">${nPeriodos} períodos</small>` : ''}</span></td>
+                <td data-label="Saldo" class="num ${saldo > 0 ? 'texto-perigo' : 'texto-ok'}">${saldo > 0 ? dinheiro(saldo) : 'Quitado'}</td>
+                <td class="acoes-celula" onclick="event.stopPropagation()">
+                    ${typeof abrirRenovacao === 'function' ? `<button class="btn btn-sm" onclick="abrirRenovacao('${id}')">Renovar</button>` : ''}
+                    <button class="btn btn-sm btn-primary" onclick="abrirDevolucao('${id}')">Devolver</button>
+                </td>
+            </tr>`;
+    });
+    return html + '</tbody></table></div>';
+}
+
+function renderDashboard() {
+    const dataEl = document.getElementById('dashboardData');
+    if (dataEl) {
+        const txt = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+        dataEl.textContent = txt.charAt(0).toUpperCase() + txt.slice(1);
+    }
+
+    const statsEl = document.getElementById('dashboardStats');
+    const listaEl = document.getElementById('dashboardLocacoes');
+    const alertasEl = document.getElementById('dashboardAlertas');
+
+    if (!dadosProntos()) {
+        statsEl.innerHTML = cartaoStat('Carregando', '—') + cartaoStat('Carregando', '—') + cartaoStat('Carregando', '—') + cartaoStat('Carregando', '—');
+        listaEl.innerHTML = skeletonLinhas(4);
+        return;
+    }
+
+    const ativas = locacoesAtivasOrdenadas();
+    const livres = dados.produtos.filter(p => p.disponivel).length;
+    const emLocacao = arred(ativas.reduce((s, l) => s + totalDevido(l), 0));
+    const aReceber = arred(dados.locacoes.reduce((s, l) => s + Math.max(0, saldoDe(l)), 0));
+    const mesAtual = hojeISO().slice(0, 7);
+    const recebidoMes = arred(dados.locacoes.reduce((s, l) =>
+        s + pagamentosDe(l).filter(p => String(p.data).slice(0, 7) === mesAtual).reduce((t, p) => t + (Number(p.valor) || 0), 0), 0));
+
+    statsEl.innerHTML =
+        cartaoStat('Locações ativas', ativas.length, dinheiro(emLocacao) + ' contratados') +
+        cartaoStat('Equipamentos livres', livres, `de ${dados.produtos.length} cadastrados`) +
+        cartaoStat('A receber', dinheiro(aReceber), 'saldo em aberto', aReceber > 0 ? 'alerta' : '') +
+        cartaoStat('Recebido no mês', dinheiro(recebidoMes), new Date().toLocaleDateString('pt-BR', { month: 'long' }));
+
+    if (alertasEl && typeof renderAlertas === 'function') renderAlertas(alertasEl, ativas);
+
+    listaEl.innerHTML = tabelaLocacoesAtivas(ativas, {
+        vazio: 'Nenhuma locação ativa no momento.'
+    });
+}
+
+registrarPagina('dashboard', { titulo: 'Painel', render: renderDashboard });

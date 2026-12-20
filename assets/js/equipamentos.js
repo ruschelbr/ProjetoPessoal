@@ -1,0 +1,271 @@
+'use strict';
+
+const filtrosEquip = { categoria: null, subcategoria: null, gpu: null, disponibilidade: 'todos' };
+
+function renderFiltrosEquipamentos() {
+    const el = document.getElementById('filtrosEquipamentos');
+    const dispEl = document.getElementById('filtroDisponibilidade');
+    if (!el) return;
+
+    const contar = filtro => dados.produtos.filter(filtro).length;
+
+    dispEl.innerHTML = [
+        ['todos', 'Todos', contar(() => true)],
+        ['disponivel', 'Disponíveis', contar(p => p.disponivel)],
+        ['locado', 'Locados', contar(p => !p.disponivel)]
+    ].map(([v, t, n]) => `<button class="chip${filtrosEquip.disponibilidade === v ? ' active' : ''}" onclick="definirFiltroEquip('disponibilidade','${v}')">${t} <small>${n}</small></button>`).join('');
+
+    let html = '<div class="chips">';
+    html += `<button class="chip${!filtrosEquip.categoria ? ' active' : ''}" onclick="definirFiltroEquip('categoria',null)">Todas</button>`;
+    Object.keys(CATEGORIAS).forEach(cat => {
+        const n = contar(p => p.categoria === cat);
+        html += `<button class="chip${filtrosEquip.categoria === cat ? ' active' : ''}" onclick="definirFiltroEquip('categoria', this.dataset.v)" data-v="${esc(cat)}">${esc(cat)} <small>${n}</small></button>`;
+    });
+    html += '</div>';
+
+    const subs = filtrosEquip.categoria ? CATEGORIAS[filtrosEquip.categoria] || [] : [];
+    if (subs.length) {
+        html += '<div class="chips chips-sub">';
+        html += `<button class="chip${!filtrosEquip.subcategoria ? ' active' : ''}" onclick="definirFiltroEquip('subcategoria',null)">Todas</button>`;
+        subs.forEach(sub => {
+            html += `<button class="chip${filtrosEquip.subcategoria === sub ? ' active' : ''}" onclick="definirFiltroEquip('subcategoria', this.dataset.v)" data-v="${esc(sub)}">${esc(sub)}</button>`;
+        });
+        html += '</div>';
+    }
+
+    if (filtrosEquip.categoria === 'Notebooks') {
+        html += '<div class="chips chips-sub">';
+        [[null, 'Com e sem GPU'], [true, 'Com placa de vídeo'], [false, 'Sem placa de vídeo']].forEach(([v, t]) => {
+            html += `<button class="chip${filtrosEquip.gpu === v ? ' active' : ''}" onclick="definirFiltroEquip('gpu', ${v})">${t}</button>`;
+        });
+        html += '</div>';
+    }
+    el.innerHTML = html;
+}
+
+function definirFiltroEquip(chave, valor) {
+    filtrosEquip[chave] = valor;
+    if (chave === 'categoria') {
+        filtrosEquip.subcategoria = null;
+        filtrosEquip.gpu = null;
+    }
+    renderEquipamentos();
+}
+
+function renderEquipamentos() {
+    const lista = document.getElementById('listaEquipamentos');
+    if (!lista) return;
+    if (!dadosProntos()) {
+        lista.innerHTML = skeletonLinhas(6);
+        return;
+    }
+    renderFiltrosEquipamentos();
+
+    const termo = normalizar(document.getElementById('buscaEquipamentos').value);
+    let itens = dados.produtos;
+    if (filtrosEquip.disponibilidade === 'disponivel') itens = itens.filter(p => p.disponivel);
+    if (filtrosEquip.disponibilidade === 'locado') itens = itens.filter(p => !p.disponivel);
+    if (filtrosEquip.categoria) itens = itens.filter(p => p.categoria === filtrosEquip.categoria);
+    if (filtrosEquip.subcategoria) itens = itens.filter(p => p.subcategoria === filtrosEquip.subcategoria);
+    if (filtrosEquip.gpu !== null) itens = itens.filter(p => !!p.temPlacaVideo === filtrosEquip.gpu);
+    if (termo) itens = itens.filter(p => normalizar([p.nome, p.serie, p.descricao, labelCategoria(p)].join(' ')).includes(termo));
+    itens = [...itens].sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
+
+    if (!itens.length) {
+        lista.innerHTML = dados.produtos.length
+            ? vazio('Nenhum equipamento encontrado com esses filtros.')
+            : vazio('Nenhum equipamento cadastrado.', '<button class="btn btn-primary" onclick="abrirFormProduto()">Cadastrar equipamento</button>');
+        return;
+    }
+
+    lista.innerHTML = '<div class="grid-cards">' + itens.map(p => {
+        const loc = !p.disponivel ? dados.locacoes.find(l => l.ativo && l.produtoId === p.id) : null;
+        const sit = loc ? situacaoDe(loc) : null;
+        return `
+            <button class="card-item" onclick="abrirDetalhesProduto('${esc(p.id)}')">
+                <div class="card-item-topo">
+                    <span class="card-item-cat">${esc(labelCategoria(p))}</span>
+                    ${p.disponivel ? badge('Disponível', 'ok') : badge('Locado', sit && sit.chave !== 'emdia' ? sit.classe : 'neutro')}
+                </div>
+                <strong class="card-item-titulo">${esc(p.nome)}</strong>
+                <span class="card-item-sub">Série ${esc(p.serie)}</span>
+                ${p.categoria === 'Notebooks' ? `<span class="card-item-sub">${p.temPlacaVideo ? 'Com placa de vídeo' : 'Vídeo integrado'}</span>` : ''}
+                ${loc ? `<span class="card-item-rodape">${esc(nomeClienteDe(loc))} · até ${fmtDataCurta(fimAtual(loc))}</span>` : ''}
+            </button>`;
+    }).join('') + '</div>';
+}
+
+function abrirDetalhesProduto(produtoId) {
+    abrirModal({
+        titulo: 'Equipamento',
+        atualizar(modal) {
+            const p = produtoPorId(produtoId);
+            if (!p) {
+                modal.corpo.innerHTML = vazio('Equipamento não encontrado.');
+                return;
+            }
+            modal.definirTitulo(p.nome);
+            const ativa = dados.locacoes.find(l => l.ativo && l.produtoId === p.id);
+            const historico = dados.locacoes.filter(l => l.produtoId === p.id && !l.ativo)
+                .sort((a, b) => String(b.dataDevolucaoReal || '').localeCompare(String(a.dataDevolucaoReal || '')));
+
+            modal.corpo.innerHTML = `
+                <div class="det-topo">
+                    <div>
+                        <div class="muted">${esc(labelCategoria(p))}</div>
+                    </div>
+                    <div>${p.disponivel ? badge('Disponível', 'ok') : badge('Locado', 'neutro')}</div>
+                </div>
+                <div class="info-grid">
+                    ${linhaInfo('Número de série', esc(p.serie))}
+                    ${p.categoria === 'Notebooks' ? linhaInfo('RAM', p.ram ? esc(p.ram) + ' GB' : 'Não informado') : ''}
+                    ${p.categoria === 'Notebooks' ? linhaInfo('Placa de vídeo', p.temPlacaVideo ? 'Dedicada' : 'Integrada') : ''}
+                </div>
+                ${p.descricao ? `<p class="obs">${esc(p.descricao)}</p>` : ''}
+
+                ${ativa ? `
+                    <h3 class="secao-titulo">Locação atual</h3>
+                    <button class="linha-link" onclick="abrirDetalhesLocacao('${esc(ativa.id)}')">
+                        <span>${esc(nomeClienteDe(ativa))}</span>
+                        <span>até ${fmtData(fimAtual(ativa))} ${badge(situacaoDe(ativa).texto, situacaoDe(ativa).classe)}</span>
+                    </button>` : ''}
+
+                <h3 class="secao-titulo">Histórico (${historico.length})</h3>
+                ${historico.length ? historico.slice(0, 10).map(l => `
+                    <button class="linha-link" onclick="abrirDetalhesLocacao('${esc(l.id)}')">
+                        <span>${esc(nomeClienteDe(l))}</span>
+                        <span class="muted">${fmtData(inicioDe(l))} → ${fmtData(l.dataDevolucaoReal)}</span>
+                    </button>`).join('') : '<p class="muted">Ainda não foi locado.</p>'}
+
+                <div class="form-actions">
+                    ${p.disponivel ? `<button class="btn btn-danger-ghost" onclick="excluirProduto('${esc(p.id)}')">Excluir</button>` : ''}
+                    <button class="btn" onclick="abrirFormProduto('${esc(p.id)}')">Editar</button>
+                    ${p.disponivel ? `<button class="btn btn-primary" onclick="novaLocacao({produtoId:'${esc(p.id)}'})">Locar</button>` : ''}
+                </div>`;
+        }
+    });
+}
+
+function abrirFormProduto(produtoId) {
+    const p = produtoId ? produtoPorId(produtoId) : null;
+    const modal = abrirModal({
+        titulo: p ? 'Editar equipamento' : 'Novo equipamento',
+        corpo: `
+            <form class="form" novalidate>
+                <div class="form-grid">
+                    <div class="field">
+                        <label>Categoria *</label>
+                        <select name="categoria" required>
+                            <option value="">Selecione...</option>
+                            ${opcoesSelect(Object.keys(CATEGORIAS), p ? p.categoria : '')}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>Subcategoria *</label>
+                        <select name="subcategoria" required></select>
+                    </div>
+                </div>
+                <div class="form-grid" data-notebook hidden>
+                    <div class="field">
+                        <label>RAM (GB) *</label>
+                        <input type="number" name="ram" min="1" step="1" placeholder="Ex: 8" value="${p && p.ram ? esc(p.ram) : ''}">
+                    </div>
+                    <div class="field">
+                        <label>&nbsp;</label>
+                        <label class="check"><input type="checkbox" name="temPlacaVideo"${p && p.temPlacaVideo ? ' checked' : ''}> Possui placa de vídeo dedicada</label>
+                    </div>
+                </div>
+                <div class="field">
+                    <label>Nome *</label>
+                    <input type="text" name="nome" required placeholder="Ex: Notebook Lenovo i5 8GB" value="${p ? esc(p.nome) : ''}">
+                </div>
+                <div class="field">
+                    <label>Número de série *</label>
+                    <input type="text" name="serie" required value="${p ? esc(p.serie) : ''}">
+                </div>
+                <div class="field">
+                    <label>Descrição</label>
+                    <textarea name="descricao" rows="2">${p ? esc(p.descricao || '') : ''}</textarea>
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-ghost" data-fechar>Cancelar</button>
+                    <button type="submit" class="btn btn-primary">${p ? 'Salvar' : 'Cadastrar'}</button>
+                </div>
+            </form>`
+    });
+
+    const form = modal.corpo.querySelector('form');
+    const blocoNotebook = form.querySelector('[data-notebook]');
+
+    function atualizarSubcategorias(selecionada) {
+        const cat = form.categoria.value;
+        const subs = cat ? (CATEGORIAS[cat] && CATEGORIAS[cat].length ? CATEGORIAS[cat] : [cat]) : [];
+        form.subcategoria.innerHTML = '<option value="">Selecione...</option>' + opcoesSelect(subs, selecionada);
+        if (subs.length === 1) form.subcategoria.value = subs[0];
+        blocoNotebook.hidden = cat !== 'Notebooks';
+    }
+    form.categoria.addEventListener('change', () => atualizarSubcategorias());
+    atualizarSubcategorias(p ? p.subcategoria : '');
+
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const categoria = form.categoria.value;
+        const nome = form.nome.value.trim();
+        const serie = form.serie.value.trim();
+        const ram = parseInt(form.ram.value, 10);
+        if (!categoria || !form.subcategoria.value) return toast('Selecione categoria e subcategoria.', 'erro');
+        if (!nome || !serie) return toast('Preencha nome e número de série.', 'erro');
+        if (categoria === 'Notebooks' && !(ram > 0)) return toast('Informe a RAM do notebook.', 'erro');
+
+        const duplicado = dados.produtos.find(x => x.id !== (p && p.id) && normalizar(x.serie) === normalizar(serie));
+        if (duplicado && !confirm(`Já existe um equipamento com a série "${serie}" (${duplicado.nome}). Salvar mesmo assim?`)) return;
+
+        const id = p ? p.id : novoId();
+        const produto = {
+            ...(p || {}),
+            id,
+            nome,
+            serie,
+            descricao: form.descricao.value.trim(),
+            categoria,
+            subcategoria: form.subcategoria.value,
+            temPlacaVideo: categoria === 'Notebooks' ? form.temPlacaVideo.checked : null,
+            ram: categoria === 'Notebooks' ? ram : null,
+            disponivel: p ? p.disponivel : true,
+            locacaoId: p ? (p.locacaoId || null) : null
+        };
+
+        const ok = await salvarComBotao(form.querySelector('[type=submit]'),
+            () => gravar({ ['produtos/' + id]: produto }), p ? 'Equipamento atualizado!' : 'Equipamento cadastrado!');
+        if (ok) modal.fechar();
+    });
+}
+
+async function excluirProduto(produtoId) {
+    const p = produtoPorId(produtoId);
+    if (!p) return;
+    if (!p.disponivel || dados.locacoes.some(l => l.ativo && l.produtoId === produtoId)) {
+        return toast('Não é possível excluir um equipamento locado.', 'erro');
+    }
+    if (!confirm(`Excluir o equipamento "${p.nome}"? O histórico de locações será mantido.`)) return;
+    /* Guarda nome e serie nas locacoes antigas para o historico continuar legivel */
+    const atualizacoes = { ['produtos/' + produtoId]: null };
+    dados.locacoes.filter(l => l.produtoId === produtoId).forEach(l => {
+        if (!l.produtoNome) atualizacoes['locacoes/' + l.id + '/produtoNome'] = p.nome;
+        if (!l.produtoSerie) atualizacoes['locacoes/' + l.id + '/produtoSerie'] = p.serie || '';
+    });
+    try {
+        await gravar(atualizacoes);
+        toast('Equipamento excluído.', 'ok');
+        fecharTodosModais();
+    } catch (err) {
+        toast('Erro ao excluir: ' + err.message, 'erro');
+    }
+}
+
+registrarPagina('equipamentos', { titulo: 'Equipamentos', render: renderEquipamentos });
+
+document.addEventListener('DOMContentLoaded', () => {
+    const busca = document.getElementById('buscaEquipamentos');
+    if (busca) busca.addEventListener('input', renderEquipamentos);
+});
