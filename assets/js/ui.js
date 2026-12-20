@@ -160,76 +160,7 @@ function atualizarIndicadorConexao() {
     el.querySelector('span').textContent = conectado ? '' : 'Offline';
 }
 
-/* =========================================================
-   Login
-   ========================================================= */
-
-let operadorAutenticado = sessionStorage.getItem('operadorAutenticado') === 'true';
-
-function entrarSistema(e) {
-    if (e) e.preventDefault();
-    const campo = document.getElementById('senhaOperador');
-    const campoNome = document.getElementById('nomeOperador');
-    const nome = campoNome ? campoNome.value.trim() : '';
-    if (!nome) {
-        toast('Informe seu nome para entrar.', 'erro');
-        if (campoNome) campoNome.focus();
-        return;
-    }
-    if (campo && campo.value === SENHA_PADRAO) {
-        localStorage.setItem('operadorNome', nome);
-        operadorAutenticado = true;
-        sessionStorage.setItem('operadorAutenticado', 'true');
-        campo.value = '';
-        aplicarEstadoLogin();
-        renderizarRota();
-    } else {
-        toast('Senha incorreta.', 'erro');
-        if (campo) { campo.select(); campo.focus(); }
-    }
-}
-
-function sairSistema() {
-    if (!confirm('Deseja sair do sistema?')) return;
-    operadorAutenticado = false;
-    sessionStorage.removeItem('operadorAutenticado');
-    fecharTodosModais();
-    aplicarEstadoLogin();
-}
-
-function trocarOperador() {
-    const nome = prompt('Quem está usando o sistema agora?', operadorAtual());
-    if (nome === null) return;
-    if (!nome.trim()) return toast('O nome não pode ficar vazio.', 'erro');
-    localStorage.setItem('operadorNome', nome.trim());
-    atualizarNomeOperador();
-    toast('Agora as ações serão registradas como ' + nome.trim() + '.', 'ok');
-}
-
-function atualizarNomeOperador() {
-    const el = document.getElementById('nomeOperadorTopo');
-    if (el) el.textContent = operadorAtual() || 'Informar nome';
-    const campo = document.getElementById('nomeOperador');
-    if (campo && !campo.value) campo.value = operadorAtual();
-}
-
-function aplicarEstadoLogin() {
-    atualizarNomeOperador();
-    /* Sessao antiga sem nome: pede o nome antes de continuar */
-    if (operadorAutenticado && !operadorAtual()) {
-        operadorAutenticado = false;
-        sessionStorage.removeItem('operadorAutenticado');
-    }
-    document.documentElement.classList.toggle('autenticado', operadorAutenticado);
-    const login = document.getElementById('loginScreen');
-    if (login) login.hidden = operadorAutenticado;
-    const app = document.getElementById('app');
-    if (app) app.hidden = !operadorAutenticado;
-    if (!operadorAutenticado) {
-        const campo = operadorAtual() ? document.getElementById('senhaOperador') : document.getElementById('nomeOperador');
-        if (campo) setTimeout(() => campo.focus(), 50);
-    }
-}
+/* Login e contas: ver acesso.js */
 
 /* =========================================================
    Navegacao (pagina unica com #rotas)
@@ -265,7 +196,7 @@ function renderizarRota() {
 }
 
 function renderizarPaginaAtual() {
-    if (!operadorAutenticado || !rotaAtual) return;
+    if (!usuarioAtual || !rotaAtual) return;
     const pagina = paginas[rotaAtual];
     if (pagina && typeof pagina.render === 'function') pagina.render();
 }
@@ -294,21 +225,8 @@ function atualizarContadoresNav() {
 window.addEventListener('hashchange', renderizarRota);
 
 document.addEventListener('DOMContentLoaded', () => {
-    aplicarEstadoLogin();
-
-    const formLogin = document.getElementById('formLogin');
-    if (formLogin) formLogin.addEventListener('submit', entrarSistema);
-
     if (iniciarFirebase()) {
-        let indexado = false;
-        escutarDados(() => {
-            aoMudarDados();
-            if (!indexado && dadosProntos()) {
-                indexado = true;
-                indexarContratosUmaVez();
-                migrarEventosUmaVez();
-            }
-        });
+        iniciarAcesso();
     } else {
         toast('Configure o Firebase para carregar os dados.', 'erro');
     }

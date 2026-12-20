@@ -5,21 +5,43 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#17191a">
     <title>Locação de Equipamentos</title>
-    <script>if (sessionStorage.getItem('operadorAutenticado') === 'true' && localStorage.getItem('operadorNome')) document.documentElement.classList.add('autenticado');</script>
+    <script>if (sessionStorage.getItem('sessaoAtiva') === '1') document.documentElement.classList.add('autenticado');</script>
     <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
     <!-- Login -->
     <div id="loginScreen" class="login-screen">
-        <form id="formLogin" class="login-card" autocomplete="off">
+        <div class="login-card" data-tela-login="carregando">
             <div class="brand-mark grande"></div>
             <h1>Locação de Equipamentos</h1>
-            <p class="muted">Acesso restrito a operadores</p>
-            <label for="nomeOperador">Seu nome</label>
-            <input type="text" id="nomeOperador" placeholder="Quem está usando o sistema" autocomplete="name" required>
-            <label for="senhaOperador">Senha</label>
-            <input type="password" id="senhaOperador" placeholder="Digite sua senha" required>
+            <p class="muted"><span class="spinner"></span> Carregando...</p>
+        </div>
+
+        <form id="formLogin" class="login-card" data-tela-login="login" hidden>
+            <div class="brand-mark grande"></div>
+            <h1>Locação de Equipamentos</h1>
+            <p class="muted">Entre com seu e-mail e senha</p>
+            <label for="emailLogin">E-mail</label>
+            <input type="email" id="emailLogin" placeholder="seu@email.com" autocomplete="username" required>
+            <label for="senhaLogin">Senha</label>
+            <input type="password" id="senhaLogin" placeholder="Sua senha" autocomplete="current-password" required>
             <button type="submit" class="btn btn-primary btn-bloco">Entrar</button>
+            <button type="button" class="btn btn-ghost btn-bloco btn-sm" onclick="esqueciSenha()">Esqueci minha senha</button>
+        </form>
+
+        <form id="formPrimeiro" class="login-card" data-tela-login="primeiro" hidden>
+            <div class="brand-mark grande"></div>
+            <h1>Primeiro acesso</h1>
+            <p class="muted">Crie a conta do administrador. Depois ele cadastra os funcionários.</p>
+            <label for="nomeAdmin">Seu nome</label>
+            <input type="text" id="nomeAdmin" autocomplete="name" required>
+            <label for="emailAdmin">E-mail</label>
+            <input type="email" id="emailAdmin" autocomplete="username" required>
+            <label for="senhaAdmin">Senha</label>
+            <input type="password" id="senhaAdmin" placeholder="Mínimo 6 caracteres" autocomplete="new-password" required>
+            <label for="senhaAdmin2">Repita a senha</label>
+            <input type="password" id="senhaAdmin2" autocomplete="new-password" required>
+            <button type="submit" class="btn btn-primary btn-bloco">Criar administrador</button>
         </form>
     </div>
 
@@ -38,10 +60,11 @@
                     <a class="nav-tab" data-rota="devolucoes" href="#devolucoes">Devoluções</a>
                     <a class="nav-tab" data-rota="reservas" href="#reservas">Reservas <span id="navContadorReservas" class="nav-contador" hidden>0</span></a>
                     <a class="nav-tab" data-rota="historico" href="#historico">Histórico</a>
+                    <a class="nav-tab so-admin" data-rota="equipe" href="#equipe">Equipe</a>
                 </nav>
                 <div class="topbar-acoes">
                     <span id="statusConexao" class="status-conexao" title="Conectado"><i></i><span></span></span>
-                    <button class="btn btn-ghost btn-sm" id="nomeOperadorTopo" onclick="trocarOperador()" title="Trocar quem está usando"></button>
+                    <button class="btn btn-ghost btn-sm" id="nomeOperadorTopo" onclick="abrirMinhaConta()" title="Minha conta"></button>
                     <button class="btn btn-ghost btn-sm" onclick="sairSistema()">Sair</button>
                 </div>
             </div>
@@ -145,6 +168,20 @@
                 </div>
             </section>
 
+            <!-- Equipe -->
+            <section id="view-equipe" class="view">
+                <div class="page-header">
+                    <div>
+                        <h1>Equipe</h1>
+                        <p class="muted">Cada funcionário entra com o próprio e-mail e senha. Tudo que ele fizer fica registrado com o nome dele.</p>
+                    </div>
+                    <button class="btn btn-primary" onclick="abrirFormUsuario()">Novo funcionário</button>
+                </div>
+                <div class="card">
+                    <div id="listaEquipe"></div>
+                </div>
+            </section>
+
             <!-- Historico -->
             <section id="view-historico" class="view">
                 <div class="page-header">
@@ -170,10 +207,12 @@
     <div id="toastRoot"></div>
 
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
     <script src="assets/js/firebase.env.js"></script>
     <script src="assets/js/core.js"></script>
     <script src="assets/js/ui.js"></script>
+    <script src="assets/js/acesso.js"></script>
     <script src="assets/js/locacoes.js"></script>
     <script src="assets/js/renovacao.js"></script>
     <script src="assets/js/dashboard.js"></script>

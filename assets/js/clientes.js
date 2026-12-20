@@ -104,7 +104,7 @@ function abrirDetalhesCliente(clienteId) {
                     ${anteriores.slice(0, 15).map(linhaLoc).join('')}` : ''}
 
                 <div class="form-actions">
-                    ${!todas.length && !dados.reservas.some(r => r.clienteId === c.id) ? `<button class="btn btn-danger-ghost" onclick="excluirCliente('${esc(c.id)}')">Excluir</button>` : ''}
+                    ${ehAdmin() && !todas.length && !dados.reservas.some(r => r.clienteId === c.id) ? `<button class="btn btn-danger-ghost" onclick="excluirCliente('${esc(c.id)}')">Excluir</button>` : ''}
                     <button class="btn" onclick="abrirFormCliente('${esc(c.id)}')">Editar</button>
                     <button class="btn" onclick="abrirFormReserva(null, {clienteId:'${esc(c.id)}'})">Nova reserva</button>
                     <button class="btn btn-primary" onclick="novaLocacao({clienteId:'${esc(c.id)}'})">Nova locação</button>
@@ -184,6 +184,7 @@ function abrirFormCliente(clienteId) {
 }
 
 async function excluirCliente(clienteId) {
+    if (!exigirAdmin('excluir clientes')) return;
     const c = clientePorId(clienteId);
     if (!c) return;
     if (dados.locacoes.some(l => l.clienteId === clienteId)) {

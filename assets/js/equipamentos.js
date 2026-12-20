@@ -159,7 +159,7 @@ function abrirDetalhesProduto(produtoId) {
                     </button>`).join('') : '<p class="muted">Ainda não foi locado.</p>'}
 
                 <div class="form-actions">
-                    ${p.disponivel ? `<button class="btn btn-danger-ghost" onclick="excluirProduto('${esc(p.id)}')">Excluir</button>` : ''}
+                    ${ehAdmin() && p.disponivel ? `<button class="btn btn-danger-ghost" onclick="excluirProduto('${esc(p.id)}')">Excluir</button>` : ''}
                     <button class="btn" onclick="abrirFormProduto('${esc(p.id)}')">Editar</button>
                     ${p.disponivel && !p.manutencao ? `<button class="btn" onclick="abrirEnviarManutencao('${esc(p.id)}')">Manutenção</button>` : ''}
                     <button class="btn" onclick="abrirFormReserva(null, {produtoId:'${esc(p.id)}'})">Reservar</button>
@@ -265,6 +265,7 @@ function abrirFormProduto(produtoId) {
 }
 
 async function excluirProduto(produtoId) {
+    if (!exigirAdmin('excluir equipamentos')) return;
     const p = produtoPorId(produtoId);
     if (!p) return;
     if (!p.disponivel || locacaoAtivaDoProduto(produtoId)) {

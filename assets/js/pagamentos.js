@@ -153,7 +153,7 @@ function htmlListaPagamentos(loc, permitirExcluir) {
             <span>${fmtData(p.data)}</span>
             <span class="pag-forma">${esc(p.forma || '—')}${p.recebidoPor ? ` <small class="muted">· recebido por ${esc(p.recebidoPor)}</small>` : ''}${p.observacao ? ` <small class="muted">· ${esc(p.observacao)}</small>` : ''}</span>
             <strong class="texto-ok periodo-valor">${dinheiro(p.valor)}</strong>
-            ${permitirExcluir ? `<button type="button" class="icon-btn" title="Excluir pagamento" onclick="excluirPagamento('${esc(loc.id)}','${esc(p.id)}')">&times;</button>` : '<span></span>'}
+            ${permitirExcluir && ehAdmin() ? `<button type="button" class="icon-btn" title="Excluir pagamento" onclick="excluirPagamento('${esc(loc.id)}','${esc(p.id)}')">&times;</button>` : '<span></span>'}
         </div>`).join('') + '</div>';
 }
 
@@ -260,6 +260,7 @@ function abrirPagamento(locacaoId) {
 }
 
 async function excluirPagamento(locacaoId, pagamentoId) {
+    if (!exigirAdmin('excluir pagamentos')) return;
     const loc = locacaoPorId(locacaoId);
     const pag = loc ? pagamentosDe(loc).find(p => p.id === pagamentoId) : null;
     if (!pag) return;

@@ -642,7 +642,7 @@ function htmlDevolucoes(loc) {
             <div class="dev-bloco">
                 <div class="dev-bloco-topo">
                     <strong>${fmtData(d.data)}</strong>
-                    ${d === ultima && typeof desfazerDevolucao === 'function' ? `<button class="btn btn-ghost btn-sm" onclick="desfazerDevolucao('${esc(loc.id)}','${esc(d.id)}')">Desfazer</button>` : ''}
+                    ${d === ultima && ehAdmin() ? `<button class="btn btn-ghost btn-sm" onclick="desfazerDevolucao('${esc(loc.id)}','${esc(d.id)}')">Desfazer</button>` : ''}
                 </div>
                 <div class="muted">${itens.length > 1 ? esc(nomes.join(', ')) + ' · ' : ''}Recebido por ${esc(d.recebidoPor || '—')}${d.observacao ? ' · ' + esc(d.observacao) : ''}</div>
             </div>`;
@@ -723,7 +723,7 @@ function acoesLocacaoHtml(loc) {
     const id = esc(loc.id);
     let html = '';
     if (loc.ativo) {
-        if (typeof removerUltimoPeriodo === 'function' && periodosDe(loc).length > 1) {
+        if (ehAdmin() && periodosDe(loc).length > 1) {
             html += `<button class="btn btn-danger-ghost" onclick="removerUltimoPeriodo('${id}')">Remover último período</button>`;
         }
         if (typeof abrirRenovacao === 'function') html += `<button class="btn" onclick="abrirRenovacao('${id}')">Renovar</button>`;

@@ -156,6 +156,7 @@ function abrirRenovacao(locacaoId) {
 
 /* Desfaz a ultima renovacao (para corrigir um lancamento errado). */
 async function removerUltimoPeriodo(locacaoId) {
+    if (!exigirAdmin('remover períodos')) return;
     const loc = locacaoPorId(locacaoId);
     if (!loc || !loc.ativo) return;
     const periodos = periodosParaGravar(loc);

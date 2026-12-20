@@ -47,6 +47,9 @@ body.com-modal { overflow: hidden; }
 
 html.autenticado #loginScreen { display: none; }
 html:not(.autenticado) #app { display: none; }
+html:not(.admin) .so-admin { display: none !important; }
+.login-card[hidden] { display: none; }
+.login-card .btn-ghost.btn-bloco { margin-top: 8px; }
 
 h1 { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; }
 h2 { font-size: 16px; font-weight: 600; }

@@ -1,0 +1,59 @@
+{
+  "rules": {
+    "usuarios": {
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/papel').val() === 'admin' && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && ((root.child('usuarios/' + auth.uid + '/papel').val() === 'admin' && root.child('usuarios/' + auth.uid + '/ativo').val() === true) || (auth.uid === $uid && root.child('meta/adminCriado').val() !== true))"
+      }
+    },
+    "meta": {
+      ".read": true,
+      "adminCriado": {
+        ".write": "auth != null && data.val() !== true && newData.val() === true"
+      },
+      "$outro": {
+        ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true"
+      }
+    },
+    "produtos": {
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      ".indexOn": ["id", "nome"],
+      "$id": {
+        ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && (newData.exists() || root.child('usuarios/' + auth.uid + '/papel').val() === 'admin')"
+      }
+    },
+    "clientes": {
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      ".indexOn": ["id", "nome", "email"],
+      "$id": {
+        ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && (newData.exists() || root.child('usuarios/' + auth.uid + '/papel').val() === 'admin')"
+      }
+    },
+    "locacoes": {
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      ".indexOn": ["id", "produtoId", "clienteId"]
+    },
+    "contratos": {
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      ".indexOn": ["id"]
+    },
+    "reservas": {
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true"
+    },
+    "eventos": {
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      ".indexOn": ["data", "locacaoId"],
+      "$id": {
+        ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
+      }
+    },
+    "config": {
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      ".write": "auth != null && root.child('usuarios/' + auth.uid + '/papel').val() === 'admin' && root.child('usuarios/' + auth.uid + '/ativo').val() === true"
+    }
+  }
+}

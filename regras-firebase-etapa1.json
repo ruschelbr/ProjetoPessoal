@@ -1,0 +1,46 @@
+{
+  "rules": {
+    "produtos": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["id", "nome"]
+    },
+    "clientes": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["id", "nome", "email"]
+    },
+    "locacoes": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["id", "produtoId", "clienteId"]
+    },
+    "contratos": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["id"]
+    },
+    "reservas": {
+      ".read": true,
+      ".write": true
+    },
+    "eventos": {
+      ".read": true,
+      ".indexOn": ["data", "locacaoId"],
+      "$id": {
+        ".write": "!data.exists() && newData.exists()"
+      }
+    },
+    "meta": {
+      ".read": true,
+      ".write": true
+    },
+    "usuarios": {
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/papel').val() === 'admin' && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && ((root.child('usuarios/' + auth.uid + '/papel').val() === 'admin' && root.child('usuarios/' + auth.uid + '/ativo').val() === true) || (auth.uid === $uid && root.child('meta/adminCriado').val() !== true))"
+      }
+    }
+  }
+}

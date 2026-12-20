@@ -4,7 +4,6 @@
    Configuracao geral
    ========================================================= */
 
-const SENHA_PADRAO = '140906';
 const DIAS_AVISO = 3; // avisar no painel quando faltar ate X dias para vencer
 
 const FORMAS_PAGAMENTO = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Transferência', 'Boleto', 'Outro'];
@@ -519,6 +518,7 @@ const TIPOS_EVENTO = {
 };
 
 function operadorAtual() {
+    if (typeof usuarioAtual !== 'undefined' && usuarioAtual) return usuarioAtual.nome;
     return localStorage.getItem('operadorNome') || '';
 }
 

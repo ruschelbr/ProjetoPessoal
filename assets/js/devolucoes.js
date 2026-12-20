@@ -173,6 +173,7 @@ function montarAjusteDevolucao(container, loc, obterData, aoMudar, obterChaves) 
    ========================================================= */
 
 async function desfazerDevolucao(locacaoId, devolucaoId) {
+    if (!exigirAdmin('desfazer devoluções')) return;
     const loc = locacaoPorId(locacaoId);
     if (!loc) return;
     const dev = devolucoesDe(loc).find(d => d.id === devolucaoId);
