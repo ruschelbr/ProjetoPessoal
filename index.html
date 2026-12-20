@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#17191a">
     <title>Locação de Equipamentos</title>
-    <script>if (sessionStorage.getItem('operadorAutenticado') === 'true') document.documentElement.classList.add('autenticado');</script>
+    <script>if (sessionStorage.getItem('operadorAutenticado') === 'true' && localStorage.getItem('operadorNome')) document.documentElement.classList.add('autenticado');</script>
     <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
@@ -15,6 +15,8 @@
             <div class="brand-mark grande"></div>
             <h1>Locação de Equipamentos</h1>
             <p class="muted">Acesso restrito a operadores</p>
+            <label for="nomeOperador">Seu nome</label>
+            <input type="text" id="nomeOperador" placeholder="Quem está usando o sistema" autocomplete="name" required>
             <label for="senhaOperador">Senha</label>
             <input type="password" id="senhaOperador" placeholder="Digite sua senha" required>
             <button type="submit" class="btn btn-primary btn-bloco">Entrar</button>
@@ -38,6 +40,7 @@
                 </nav>
                 <div class="topbar-acoes">
                     <span id="statusConexao" class="status-conexao" title="Conectado"><i></i><span></span></span>
+                    <button class="btn btn-ghost btn-sm" id="nomeOperadorTopo" onclick="trocarOperador()" title="Trocar quem está usando"></button>
                     <button class="btn btn-ghost btn-sm" onclick="sairSistema()">Sair</button>
                 </div>
             </div>
@@ -125,12 +128,18 @@
             <!-- Historico -->
             <section id="view-historico" class="view">
                 <div class="page-header">
-                    <h1>Histórico</h1>
+                    <div>
+                        <h1>Histórico</h1>
+                        <p class="muted">Registro de tudo que aconteceu: pagamentos, devoluções, locações e correções. Nada aqui é apagado.</p>
+                    </div>
                 </div>
                 <div class="toolbar">
-                    <input type="search" id="buscaHistorico" placeholder="Buscar por cliente ou equipamento..." autocomplete="off">
+                    <input type="search" id="buscaHistorico" placeholder="Buscar por cliente, equipamento, funcionário..." autocomplete="off">
+                    <input type="month" id="mesHistorico" class="input-mes" title="Filtrar por mês (deixe vazio para todos)">
                 </div>
+                <div class="chips" id="filtroHistorico"></div>
                 <div class="card">
+                    <div class="card-header"><span class="muted" id="resumoHistorico"></span></div>
                     <div id="listaHistorico"></div>
                 </div>
             </section>

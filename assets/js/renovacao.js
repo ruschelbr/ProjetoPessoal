@@ -114,6 +114,10 @@ function abrirRenovacao(locacaoId) {
         };
         const resumo = camposResumo([...periodosParaGravar(atual), novo]);
         const atualizacoes = prefixar('locacoes/' + locacaoId + '/', resumo);
+        adicionarEvento(atualizacoes, 'renovacao', atual, {
+            valor: novo.valor,
+            detalhe: `Preço ${resumo.periodos.length}: ${fmtData(novo.inicio)} → ${fmtData(novo.fim)} · novo total ${dinheiro(resumo.valorTotal)}`
+        });
 
         const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes),
             `Renovada até ${fmtData(novo.fim)} · total ${dinheiro(resumo.valorTotal)}`);
@@ -131,7 +135,12 @@ async function removerUltimoPeriodo(locacaoId) {
     if (!confirm(`Remover o Preço ${periodos.length} (${fmtData(ultimo.inicio)} → ${fmtData(ultimo.fim)}, ${dinheiro(ultimo.valor)})?\n\nA devolução prevista volta para ${fmtData(ultimo.inicio)}.`)) return;
 
     try {
-        await gravar(prefixar('locacoes/' + locacaoId + '/', camposResumo(periodos.slice(0, -1))));
+        const atualizacoes = prefixar('locacoes/' + locacaoId + '/', camposResumo(periodos.slice(0, -1)));
+        adicionarEvento(atualizacoes, 'renovacao_removida', loc, {
+            valor: ultimo.valor,
+            detalhe: `Removido Preço ${periodos.length}: ${fmtData(ultimo.inicio)} → ${fmtData(ultimo.fim)}`
+        });
+        await gravar(atualizacoes);
         toast('Período removido.', 'ok');
     } catch (err) {
         toast('Erro ao remover período: ' + err.message, 'erro');

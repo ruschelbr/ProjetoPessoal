@@ -270,6 +270,17 @@ function novaLocacao(pre) {
             ['produtos/' + produtoId + '/disponivel']: false,
             ['produtos/' + produtoId + '/locacaoId']: id
         };
+        adicionarEvento(atualizacoes, 'locacao', locacao, {
+            data: periodo.inicio,
+            valor: periodo.valor,
+            detalhe: `Preço 1: ${fmtData(periodo.inicio)} → ${fmtData(periodo.fim)}`
+        });
+        toArray(locacao.pagamentos).forEach(pag => {
+            adicionarEvento(atualizacoes, 'pagamento', locacao, {
+                data: pag.data, valor: pag.valor, forma: pag.forma,
+                recebidoPor: pag.recebidoPor, pagamentoId: pag.id, detalhe: pag.observacao
+            });
+        });
 
         const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes), 'Locação criada!');
         if (!ok) return;
@@ -360,6 +371,7 @@ function abrirDetalhesLocacao(locacaoId) {
                     <div class="info-grid">
                         ${linhaInfo('Devolvido em', fmtData(loc.dataDevolucaoReal))}
                         ${linhaInfo('Condição', esc(loc.condicao || '—'))}
+                        ${linhaInfo('Recebido por', esc(loc.devolucaoRecebidaPor || '—'))}
                     </div>` : ''}
 
                 ${loc.observacoes || loc.observacaoDevolucao ? `
@@ -434,6 +446,10 @@ function abrirDevolucao(locacaoId) {
                         </select>
                     </div>
                 </div>
+                <div class="field">
+                    <label>Recebido por *</label>
+                    <input type="text" name="recebidoPor" value="${esc(operadorAtual())}" placeholder="Quem recebeu o equipamento">
+                </div>
                 <p class="hint" data-aviso-prazo></p>
                 <div data-ajuste></div>
                 <div class="field">
@@ -485,6 +501,8 @@ function abrirDevolucao(locacaoId) {
         const ajuste = ajusteCtl ? ajusteCtl.valor() : 0;
         const motivo = ajusteCtl ? ajusteCtl.motivo() : '';
         if (totalContratado(atual) + ajuste < 0) return toast('O desconto não pode ser maior que o valor contratado.', 'erro');
+        const recebidoPor = form.recebidoPor.value.trim();
+        if (!recebidoPor) return toast('Informe quem recebeu o equipamento.', 'erro');
         const base = 'locacoes/' + locacaoId + '/';
         const atualizacoes = {
             [base + 'ativo']: false,
@@ -494,7 +512,8 @@ function abrirDevolucao(locacaoId) {
             [base + 'ajuste']: ajuste,
             [base + 'ajusteMotivo']: motivo,
             [base + 'valorFinal']: arred(totalContratado(atual) + ajuste),
-            [base + 'devolvidoEm']: Date.now()
+            [base + 'devolvidoEm']: Date.now(),
+            [base + 'devolucaoRecebidaPor']: recebidoPor
         };
         if (!atual.periodos) Object.assign(atualizacoes, prefixar(base, camposResumo(periodosParaGravar(atual))));
 
@@ -503,6 +522,16 @@ function abrirDevolucao(locacaoId) {
             atualizacoes['produtos/' + produto.id + '/disponivel'] = true;
             atualizacoes['produtos/' + produto.id + '/locacaoId'] = null;
         }
+
+        const partesDetalhe = ['Condição: ' + form.condicao.value];
+        if (ajuste) partesDetalhe.push((ajuste < 0 ? 'desconto ' : 'acréscimo ') + dinheiro(Math.abs(ajuste)) + (motivo ? ' (' + motivo + ')' : ''));
+        if (form.observacao.value.trim()) partesDetalhe.push(form.observacao.value.trim());
+        adicionarEvento(atualizacoes, 'devolucao', atual, {
+            data: form.data.value,
+            valor: arred(totalContratado(atual) + ajuste),
+            recebidoPor,
+            detalhe: partesDetalhe.join(' · ')
+        });
 
         const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes), 'Devolução registrada!');
         if (ok) modal.fechar();

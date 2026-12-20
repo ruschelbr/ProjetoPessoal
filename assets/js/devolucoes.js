@@ -170,8 +170,13 @@ async function reabrirLocacao(locacaoId) {
     if (!confirm(`Desfazer a devolução de "${produto.nome}" (${nomeClienteDe(loc)})?\n\nA locação volta a ficar ativa e o ajuste de valor da devolução é removido.`)) return;
 
     const base = 'locacoes/' + locacaoId + '/';
+    const evento = {};
+    adicionarEvento(evento, 'devolucao_desfeita', loc, {
+        detalhe: `Devolução de ${fmtData(loc.dataDevolucaoReal)} desfeita${loc.devolucaoRecebidaPor ? ' (tinha sido recebida por ' + loc.devolucaoRecebidaPor + ')' : ''}`
+    });
     try {
         await gravar({
+            ...evento,
             [base + 'ativo']: true,
             [base + 'dataDevolucaoReal']: null,
             [base + 'condicao']: null,
@@ -180,6 +185,7 @@ async function reabrirLocacao(locacaoId) {
             [base + 'ajusteMotivo']: null,
             [base + 'valorFinal']: null,
             [base + 'devolvidoEm']: null,
+            [base + 'devolucaoRecebidaPor']: null,
             ['produtos/' + produto.id + '/disponivel']: false,
             ['produtos/' + produto.id + '/locacaoId']: locacaoId
         });

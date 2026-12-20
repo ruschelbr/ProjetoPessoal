@@ -511,6 +511,11 @@ textarea { resize: vertical; min-height: 60px; }
 }
 .sugestao:hover { border-color: var(--primary); }
 
+/* Log do historico */
+.tabela-log td { vertical-align: top; }
+.log-detalhe { max-width: 320px; color: var(--muted); font-size: 13px; }
+.riscado { text-decoration: line-through; }
+
 /* Lista de pagamentos */
 .lista-pag { margin-top: 10px; }
 .pag-item {

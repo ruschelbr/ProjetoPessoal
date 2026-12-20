@@ -119,11 +119,12 @@ const dados = {
     produtos: [],
     clientes: [],
     locacoes: [],
-    carregado: { produtos: false, clientes: false, locacoes: false }
+    eventos: [],
+    carregado: { produtos: false, clientes: false, locacoes: false, eventos: false }
 };
 
 function dadosProntos() {
-    return dados.carregado.produtos && dados.carregado.clientes && dados.carregado.locacoes;
+    return dados.carregado.produtos && dados.carregado.clientes && dados.carregado.locacoes && dados.carregado.eventos;
 }
 
 function produtoPorId(id) { return dados.produtos.find(p => p.id === id) || null; }
@@ -278,7 +279,7 @@ function novoId() {
 /* Escuta produtos, clientes e locacoes em tempo real. O SDK baixa uma vez
    e depois recebe apenas as alteracoes. Contratos (arquivos) nunca sao baixados aqui. */
 function escutarDados(aoMudar) {
-    ['produtos', 'clientes', 'locacoes'].forEach(chave => {
+    ['produtos', 'clientes', 'locacoes', 'eventos'].forEach(chave => {
         db.ref(chave).on('value', snap => {
             const valor = snap.val() || {};
             dados[chave] = Object.keys(valor).map(id => ({ ...valor[id], id: valor[id].id || id }));
@@ -322,6 +323,107 @@ function gravar(atualizacoes) {
             reject(err);
         });
     });
+}
+
+/* =========================================================
+   Log de eventos (historico permanente)
+   Cada acao grava um evento junto com a alteracao, na mesma gravacao.
+   Eventos nunca sao alterados nem apagados.
+   ========================================================= */
+
+const TIPOS_EVENTO = {
+    locacao: { texto: 'Locação', classe: 'info' },
+    renovacao: { texto: 'Renovação', classe: 'info' },
+    renovacao_removida: { texto: 'Renovação removida', classe: 'neutro' },
+    pagamento: { texto: 'Pagamento', classe: 'ok' },
+    pagamento_excluido: { texto: 'Pagamento excluído', classe: 'perigo' },
+    devolucao: { texto: 'Devolução', classe: 'alerta' },
+    devolucao_desfeita: { texto: 'Devolução desfeita', classe: 'neutro' }
+};
+
+function operadorAtual() {
+    return localStorage.getItem('operadorNome') || '';
+}
+
+/* Adiciona um evento ao objeto de gravacao (multi-caminho). */
+function adicionarEvento(atualizacoes, tipo, loc, extras) {
+    const id = novoId();
+    const evento = {
+        id,
+        tipo,
+        data: hojeISO(),
+        registradoEm: Date.now(),
+        responsavel: operadorAtual(),
+        locacaoId: loc.id,
+        clienteId: loc.clienteId || '',
+        clienteNome: nomeClienteDe(loc),
+        produtoId: loc.produtoId || '',
+        produtoNome: nomeProdutoDe(loc)
+    };
+    Object.keys(extras || {}).forEach(k => {
+        if (extras[k] !== undefined && extras[k] !== null && extras[k] !== '') evento[k] = extras[k];
+    });
+    atualizacoes['eventos/' + id] = evento;
+    return evento;
+}
+
+/* Cria uma unica vez os eventos das locacoes que ja existiam antes do log.
+   IDs fixos evitam duplicar se dois computadores rodarem ao mesmo tempo. */
+function migrarEventosUmaVez() {
+    db.ref('meta/eventosMigrados').once('value').then(snap => {
+        if (snap.val() === true) return;
+        const jaRegistrado = new Set(dados.eventos.map(e => e.tipo + ':' + (e.pagamentoId || e.locacaoId)));
+        const atualizacoes = { 'meta/eventosMigrados': true };
+        const base = loc => ({
+            locacaoId: loc.id,
+            clienteId: loc.clienteId || '',
+            clienteNome: nomeClienteDe(loc),
+            produtoId: loc.produtoId || '',
+            produtoNome: nomeProdutoDe(loc),
+            responsavel: '',
+            importado: true
+        });
+        dados.locacoes.forEach(loc => {
+            const periodos = periodosDe(loc);
+            if (!jaRegistrado.has('locacao:' + loc.id)) {
+                atualizacoes['eventos/mig_' + loc.id + '_loc'] = {
+                    ...base(loc), id: 'mig_' + loc.id + '_loc', tipo: 'locacao',
+                    data: periodos[0].inicio || '', registradoEm: loc.criadoEm || 0,
+                    valor: arred(periodos[0].valor),
+                    detalhe: `Preço 1: ${fmtData(periodos[0].inicio)} → ${fmtData(periodos[0].fim)}`
+                };
+            }
+            periodos.slice(1).forEach((p, i) => {
+                const id = 'mig_' + loc.id + '_ren' + (i + 2);
+                atualizacoes['eventos/' + id] = {
+                    ...base(loc), id, tipo: 'renovacao',
+                    data: p.criadoEm ? isoDe(new Date(p.criadoEm)) : (p.inicio || ''), registradoEm: p.criadoEm || 0,
+                    valor: arred(p.valor),
+                    detalhe: `Preço ${i + 2}: ${fmtData(p.inicio)} → ${fmtData(p.fim)}`
+                };
+            });
+            pagamentosDe(loc).forEach(pag => {
+                if (jaRegistrado.has('pagamento:' + pag.id)) return;
+                const id = 'mig_' + loc.id + '_pag_' + pag.id;
+                atualizacoes['eventos/' + id] = {
+                    ...base(loc), id, tipo: 'pagamento', pagamentoId: pag.id,
+                    data: pag.data || '', registradoEm: pag.criadoEm || 0,
+                    valor: arred(pag.valor), forma: pag.forma || '',
+                    detalhe: pag.observacao || ''
+                };
+            });
+            if (!loc.ativo && loc.dataDevolucaoReal && !jaRegistrado.has('devolucao:' + loc.id)) {
+                const id = 'mig_' + loc.id + '_dev';
+                atualizacoes['eventos/' + id] = {
+                    ...base(loc), id, tipo: 'devolucao',
+                    data: loc.dataDevolucaoReal, registradoEm: loc.devolvidoEm || 0,
+                    valor: totalDevido(loc),
+                    detalhe: 'Condição: ' + (loc.condicao || '—')
+                };
+            }
+        });
+        return db.ref().update(atualizacoes);
+    }).catch(err => console.warn('Migracao do historico nao realizada:', err.message));
 }
 
 /* Indexa uma unica vez quais locacoes possuem contrato,

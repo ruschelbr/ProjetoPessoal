@@ -156,7 +156,7 @@ function htmlListaPagamentos(loc, permitirExcluir) {
     return '<div class="periodos lista-pag">' + lista.map(p => `
         <div class="pag-item">
             <span>${fmtData(p.data)}</span>
-            <span class="pag-forma">${esc(p.forma || '—')}${p.observacao ? ` <small class="muted">· ${esc(p.observacao)}</small>` : ''}</span>
+            <span class="pag-forma">${esc(p.forma || '—')}${p.recebidoPor ? ` <small class="muted">· recebido por ${esc(p.recebidoPor)}</small>` : ''}${p.observacao ? ` <small class="muted">· ${esc(p.observacao)}</small>` : ''}</span>
             <strong class="texto-ok periodo-valor">${dinheiro(p.valor)}</strong>
             ${permitirExcluir ? `<button type="button" class="icon-btn" title="Excluir pagamento" onclick="excluirPagamento('${esc(loc.id)}','${esc(p.id)}')">&times;</button>` : '<span></span>'}
         </div>`).join('') + '</div>';
@@ -202,9 +202,13 @@ function abrirPagamento(locacaoId) {
                         <select name="forma">${opcoesSelect(FORMAS_PAGAMENTO, 'Pix')}</select>
                     </div>
                     <div class="field">
-                        <label>Observação</label>
-                        <input type="text" name="observacao" placeholder="Opcional">
+                        <label>Recebido por *</label>
+                        <input type="text" name="recebidoPor" value="${esc(operadorAtual())}" placeholder="Quem recebeu o pagamento">
                     </div>
+                </div>
+                <div class="field">
+                    <label>Observação</label>
+                    <input type="text" name="observacao" placeholder="Opcional">
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-ghost" data-fechar>Fechar</button>
@@ -231,6 +235,8 @@ function abrirPagamento(locacaoId) {
         const valor = arred(form.valor.value);
         if (!(valor > 0)) return toast('Informe o valor recebido.', 'erro');
         if (!form.data.value) return toast('Informe a data do pagamento.', 'erro');
+        const recebidoPor = form.recebidoPor.value.trim();
+        if (!recebidoPor) return toast('Informe quem recebeu o pagamento.', 'erro');
         const saldo = saldoDe(atual);
         if (valor > saldo && !confirm(saldo > 0
             ? `O valor (${dinheiro(valor)}) é maior que o saldo (${dinheiro(saldo)}). Registrar mesmo assim?`
@@ -243,10 +249,16 @@ function abrirPagamento(locacaoId) {
             data: form.data.value,
             forma: form.forma.value,
             observacao: form.observacao.value.trim(),
+            recebidoPor,
             criadoEm: Date.now()
         };
+        const atualizacoes = { ['locacoes/' + locacaoId + '/pagamentos/' + id]: pagamento };
+        adicionarEvento(atualizacoes, 'pagamento', atual, {
+            data: pagamento.data, valor, forma: pagamento.forma,
+            recebidoPor, pagamentoId: id, detalhe: pagamento.observacao
+        });
         const ok = await salvarComBotao(form.querySelector('[type=submit]'),
-            () => gravar({ ['locacoes/' + locacaoId + '/pagamentos/' + id]: pagamento }),
+            () => gravar(atualizacoes),
             `Pagamento de ${dinheiro(valor)} registrado!`);
         if (ok) modal.fechar();
     });
@@ -256,9 +268,15 @@ async function excluirPagamento(locacaoId, pagamentoId) {
     const loc = locacaoPorId(locacaoId);
     const pag = loc ? pagamentosDe(loc).find(p => p.id === pagamentoId) : null;
     if (!pag) return;
-    if (!confirm(`Excluir o pagamento de ${dinheiro(pag.valor)} em ${fmtData(pag.data)} (${pag.forma})?`)) return;
+    const motivo = prompt(`Excluir o pagamento de ${dinheiro(pag.valor)} em ${fmtData(pag.data)} (${pag.forma})?\n\nA exclusão fica registrada no histórico. Informe o motivo:`, '');
+    if (motivo === null) return;
+    const atualizacoes = { ['locacoes/' + locacaoId + '/pagamentos/' + pagamentoId]: null };
+    adicionarEvento(atualizacoes, 'pagamento_excluido', loc, {
+        valor: arred(pag.valor), forma: pag.forma, pagamentoId,
+        detalhe: `Pagamento de ${fmtData(pag.data)}${pag.recebidoPor ? ' recebido por ' + pag.recebidoPor : ''}${motivo.trim() ? ' · Motivo: ' + motivo.trim() : ''}`
+    });
     try {
-        await gravar({ ['locacoes/' + locacaoId + '/pagamentos/' + pagamentoId]: null });
+        await gravar(atualizacoes);
         toast('Pagamento excluído.', 'ok');
     } catch (err) {
         toast('Erro ao excluir pagamento: ' + err.message, 'erro');
@@ -300,6 +318,7 @@ function lerPagamentoInicial(form) {
         data: hojeISO(),
         forma: form.formaPagoAgora.value,
         observacao: 'Recebido na locação',
+        recebidoPor: operadorAtual(),
         criadoEm: Date.now()
     };
 }
