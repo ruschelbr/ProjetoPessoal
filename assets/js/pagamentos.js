@@ -40,7 +40,7 @@ function renderPagamentos() {
     if (mesEl) mesEl.hidden = filtrosPag.visao !== 'recebimentos';
 
     const termo = normalizar(document.getElementById('buscaPagamentos').value);
-    const casa = l => !termo || normalizar(nomeClienteDe(l) + ' ' + nomeProdutoDe(l)).includes(termo);
+    const casa = l => !termo || normalizar(nomeClienteDe(l) + ' ' + textoItensDe(l)).includes(termo);
 
     if (filtrosPag.visao === 'recebimentos') {
         listaEl.innerHTML = tabelaRecebimentos(recebimentosMes.filter(r => casa(r.loc)));
@@ -310,7 +310,7 @@ function lerPagamentoInicial(form) {
         toast('Valor recebido inválido.', 'erro');
         return false;
     }
-    const total = arred(arred(form.valorTotal.value) + (form.comEntrega && form.comEntrega.checked ? arred(form.taxaEntrega.value) : 0));
+    const total = typeof form.totalLocacao === 'function' ? form.totalLocacao() : 0;
     if (valor > total && !confirm(`O valor recebido (${dinheiro(valor)}) é maior que o total (${dinheiro(total)}). Continuar?`)) return false;
     return {
         id: novoId(),

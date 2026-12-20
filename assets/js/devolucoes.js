@@ -27,7 +27,7 @@ function renderDevolucoes() {
     const termo = normalizar(document.getElementById('buscaDevolucoes').value);
     let itens = ativas;
     if (filtrosDev.situacao !== 'todas') itens = itens.filter(l => situacaoDe(l).chave === filtrosDev.situacao);
-    if (termo) itens = itens.filter(l => normalizar(nomeProdutoDe(l) + ' ' + nomeClienteDe(l) + ' ' + (l.produtoSerie || '')).includes(termo));
+    if (termo) itens = itens.filter(l => normalizar(textoItensDe(l) + ' ' + nomeClienteDe(l)).includes(termo));
 
     listaEl.innerHTML = tabelaLocacoesAtivas(itens, {
         vazio: ativas.length ? 'Nenhuma locação com esse filtro.' : 'Nenhum equipamento locado no momento.'
@@ -44,20 +44,25 @@ function definirFiltroDev(situacao) {
    ========================================================= */
 
 /* Quanto seria cobrado se a locacao terminasse em dataFim,
-   usando a diaria de cada periodo. */
-function valorProporcional(loc, dataFim) {
+   usando a diaria de cada periodo. Com "chaves", considera so esses itens. */
+function valorPeriodoDosItens(p, loc, chaves) {
+    if (!chaves) return Number(p.valor) || 0;
+    return chaves.reduce((s, c) => s + valorItemNoPeriodo(p, c, loc), 0);
+}
+
+function valorProporcional(loc, dataFim, chaves) {
     let total = 0;
     periodosDe(loc).forEach(p => {
         const diasPeriodo = diasEntre(p.inicio, p.fim);
         if (diasPeriodo <= 0) return;
         const fimUsado = String(dataFim) < String(p.fim) ? dataFim : p.fim;
         const diasUsados = Math.max(0, diasEntre(p.inicio, fimUsado));
-        total += (p.valor / diasPeriodo) * diasUsados;
+        total += (valorPeriodoDosItens(p, loc, chaves) / diasPeriodo) * diasUsados;
     });
     return arred(total);
 }
 
-function montarAjusteDevolucao(container, loc, obterData, aoMudar) {
+function montarAjusteDevolucao(container, loc, obterData, aoMudar, obterChaves) {
     container.innerHTML = `
         <div class="ajuste-box">
             <div class="form-grid">
@@ -101,25 +106,32 @@ function montarAjusteDevolucao(container, loc, obterData, aoMudar) {
     function atualizarSugestoes() {
         const data = obterData();
         const diff = diasEntre(fimAtual(loc), data);
-        const contratado = totalContratado(loc);
         let html = '';
 
-        if (data && diff < 0) {
+        /* Itens desta devolucao (todos, se a locacao tem um so) */
+        const todos = itensDe(loc).map(i => i.chave);
+        const chaves = obterChaves ? obterChaves() : todos;
+        const parcial = chaves.length < todos.length;
+        const listaChaves = todos.length > 1 ? chaves : null;
+        const contratadoItens = arred(periodosDe(loc).reduce((s, p) => s + valorPeriodoDosItens(p, loc, listaChaves), 0));
+
+        if (data && diff < 0 && chaves.length) {
             /* Minimo de 1 dia cobrado, mesmo devolvendo no mesmo dia */
             const usados = Math.max(1, diasEntre(inicioDe(loc), data));
-            const proporcional = valorProporcional(loc, somarDias(inicioDe(loc), usados));
-            const desconto = arred(contratado - proporcional);
+            const proporcional = valorProporcional(loc, somarDias(inicioDe(loc), usados), listaChaves);
+            const desconto = arred(contratadoItens - proporcional);
             if (desconto > 0) {
-                html += `<button type="button" class="sugestao" data-t="desconto" data-v="${desconto}" data-m="Devolução antecipada (${usados} ${plural(usados, 'dia')} usados)">
-                    Cobrar só os ${usados} ${plural(usados, 'dia')} usados: <strong>${dinheiro(totalSemAjuste(loc) - desconto)}</strong> <span class="muted">(desconto de ${dinheiro(desconto)})</span>
+                html += `<button type="button" class="sugestao" data-t="desconto" data-v="${desconto}" data-m="Devolução antecipada${parcial ? ' de ' + chaves.length + ' ' + plural(chaves.length, 'item', 'itens') : ''} (${usados} ${plural(usados, 'dia')} usados)">
+                    Cobrar só os ${usados} ${plural(usados, 'dia')} usados${parcial ? ' destes itens' : ''}: <strong>desconto de ${dinheiro(desconto)}</strong>${parcial ? '' : ` <span class="muted">(total ${dinheiro(totalSemAjuste(loc) - desconto)})</span>`}
                 </button>`;
             }
         }
-        if (data && diff > 0) {
+        if (data && diff > 0 && chaves.length) {
             const periodos = periodosDe(loc);
             const ult = periodos[periodos.length - 1];
             const diasUlt = Math.max(1, diasEntre(ult.inicio, ult.fim));
-            const diaria = arred(ult.valorDiario || ult.valor / diasUlt);
+            const valorUlt = valorPeriodoDosItens(ult, loc, listaChaves);
+            const diaria = arred(listaChaves || !ult.valorDiario ? valorUlt / diasUlt : ult.valorDiario);
             const extra = arred(diaria * diff);
             if (extra > 0) {
                 html += `<button type="button" class="sugestao" data-t="acrescimo" data-v="${extra}" data-m="${diff} ${plural(diff, 'dia')} de atraso">
@@ -160,36 +172,58 @@ function montarAjusteDevolucao(container, loc, obterData, aoMudar) {
    Desfazer devolucao (para corrigir um engano)
    ========================================================= */
 
-async function reabrirLocacao(locacaoId) {
+async function desfazerDevolucao(locacaoId, devolucaoId) {
     const loc = locacaoPorId(locacaoId);
-    if (!loc || loc.ativo) return;
-    const produto = produtoPorId(loc.produtoId);
-    if (!produto) return toast('O equipamento desta locação foi excluído.', 'erro');
-    const outra = dados.locacoes.find(l => l.ativo && l.produtoId === produto.id);
-    if (!produto.disponivel || outra) return toast('O equipamento já está em outra locação.', 'erro');
-    if (!confirm(`Desfazer a devolução de "${produto.nome}" (${nomeClienteDe(loc)})?\n\nA locação volta a ficar ativa e o ajuste de valor da devolução é removido.`)) return;
+    if (!loc) return;
+    const dev = devolucoesDe(loc).find(d => d.id === devolucaoId);
+    if (!dev) return toast('Devolução não encontrada.', 'erro');
+    const maisRecente = devolucoesDe(loc).every(d => (d.registradoEm || 0) <= (dev.registradoEm || 0));
+    if (!maisRecente) return toast('Desfaça primeiro a devolução mais recente.', 'erro');
+
+    const itensDev = itensDe(loc).filter(i => dev.itens.includes(i.chave));
+    for (const it of itensDev) {
+        const produto = produtoPorId(it.produtoId);
+        if (!produto) return toast(`O equipamento "${nomeItem(it)}" foi excluído.`, 'erro');
+        const outra = locacaoAtivaDoProduto(produto.id);
+        if ((outra && outra.id !== locacaoId) || (produto.locacaoId && produto.locacaoId !== locacaoId)) {
+            return toast(`"${produto.nome}" já está em outra locação.`, 'erro');
+        }
+        if (produto.manutencao) return toast(`"${produto.nome}" está em manutenção. Finalize a manutenção antes.`, 'erro');
+    }
+    const nomes = itensDev.map(nomeItem).join(', ');
+    if (!confirm(`Desfazer a devolução de ${fmtData(dev.data)} (${nomes} · ${nomeClienteDe(loc)})?\n\nOs itens voltam a ficar com o cliente e a taxa/ajuste dessa devolução são removidos.`)) return;
 
     const base = 'locacoes/' + locacaoId + '/';
-    const evento = {};
-    adicionarEvento(evento, 'devolucao_desfeita', loc, {
-        detalhe: `Devolução de ${fmtData(loc.dataDevolucaoReal)} desfeita${loc.devolucaoRecebidaPor ? ' (tinha sido recebida por ' + loc.devolucaoRecebidaPor + ')' : ''}`
-    });
-    try {
-        await gravar({
-            ...evento,
-            [base + 'ativo']: true,
-            [base + 'dataDevolucaoReal']: null,
+    const atualizacoes = {
+        [base + 'ativo']: true,
+        [base + 'dataDevolucaoReal']: null,
+        [base + 'valorFinal']: null,
+        [base + 'devolvidoEm']: null
+    };
+    if (dev.legado) {
+        Object.assign(atualizacoes, {
             [base + 'condicao']: null,
             [base + 'observacaoDevolucao']: null,
             [base + 'ajuste']: null,
             [base + 'ajusteMotivo']: null,
-            [base + 'valorFinal']: null,
-            [base + 'devolvidoEm']: null,
             [base + 'devolucaoRecebidaPor']: null,
-            [base + 'taxaRetirada']: null,
-            ['produtos/' + produto.id + '/disponivel']: false,
-            ['produtos/' + produto.id + '/locacaoId']: locacaoId
+            [base + 'taxaRetirada']: null
         });
+        /* Sem periodos gravados, o valor antigo incluia a multa: grava os periodos antes */
+        if (!loc.periodos) Object.assign(atualizacoes, prefixar(base, camposResumo(periodosParaGravar(loc))));
+    } else {
+        atualizacoes[base + 'devolucoes/' + dev.id] = null;
+        dev.itens.forEach(c => { atualizacoes[base + 'itens/' + c + '/devolucaoId'] = null; });
+    }
+    itensDev.forEach(it => {
+        atualizacoes['produtos/' + it.produtoId + '/disponivel'] = false;
+        atualizacoes['produtos/' + it.produtoId + '/locacaoId'] = locacaoId;
+    });
+    adicionarEvento(atualizacoes, 'devolucao_desfeita', loc, {
+        detalhe: `Devolução de ${fmtData(dev.data)} desfeita${itensDe(loc).length > 1 ? ': ' + nomes : ''}${dev.recebidoPor ? ' (tinha sido recebida por ' + dev.recebidoPor + ')' : ''}`
+    });
+    try {
+        await gravar(atualizacoes);
         toast('Devolução desfeita. Locação ativa novamente.', 'ok');
     } catch (err) {
         toast('Erro ao desfazer: ' + err.message, 'erro');

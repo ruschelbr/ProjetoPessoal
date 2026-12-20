@@ -79,7 +79,7 @@ function renderEquipamentos() {
     }
 
     lista.innerHTML = '<div class="grid-cards">' + itens.map(p => {
-        const loc = !p.disponivel ? dados.locacoes.find(l => l.ativo && l.produtoId === p.id) : null;
+        const loc = locacaoAtivaDoProduto(p.id);
         const sit = loc ? situacaoDe(loc) : null;
         return `
             <button class="card-item" onclick="abrirDetalhesProduto('${esc(p.id)}')">
@@ -105,9 +105,14 @@ function abrirDetalhesProduto(produtoId) {
                 return;
             }
             modal.definirTitulo(p.nome);
-            const ativa = dados.locacoes.find(l => l.ativo && l.produtoId === p.id);
-            const historico = dados.locacoes.filter(l => l.produtoId === p.id && !l.ativo)
-                .sort((a, b) => String(b.dataDevolucaoReal || '').localeCompare(String(a.dataDevolucaoReal || '')));
+            const ativa = locacaoAtivaDoProduto(p.id);
+            /* Locacoes em que este equipamento ja foi devolvido (inclusive devolucao parcial) */
+            const historico = dados.locacoes.map(l => {
+                const item = itensDe(l).find(i => i.produtoId === p.id && i.devolucaoId);
+                if (!item) return null;
+                const dev = devolucoesDe(l).find(d => d.id === item.devolucaoId || (item.devolucaoId === 'legado' && d.legado));
+                return { l, dataDev: dev ? dev.data : (l.dataDevolucaoReal || '') };
+            }).filter(Boolean).sort((a, b) => String(b.dataDev).localeCompare(String(a.dataDev)));
 
             modal.corpo.innerHTML = `
                 <div class="det-topo">
@@ -131,10 +136,10 @@ function abrirDetalhesProduto(produtoId) {
                     </button>` : ''}
 
                 <h3 class="secao-titulo">Histórico (${historico.length})</h3>
-                ${historico.length ? historico.slice(0, 10).map(l => `
+                ${historico.length ? historico.slice(0, 10).map(({ l, dataDev }) => `
                     <button class="linha-link" onclick="abrirDetalhesLocacao('${esc(l.id)}')">
                         <span>${esc(nomeClienteDe(l))}</span>
-                        <span class="muted">${fmtData(inicioDe(l))} → ${fmtData(l.dataDevolucaoReal)}</span>
+                        <span class="muted">${fmtData(inicioDe(l))} → ${fmtData(dataDev)}</span>
                     </button>`).join('') : '<p class="muted">Ainda não foi locado.</p>'}
 
                 <div class="form-actions">
@@ -244,13 +249,21 @@ function abrirFormProduto(produtoId) {
 async function excluirProduto(produtoId) {
     const p = produtoPorId(produtoId);
     if (!p) return;
-    if (!p.disponivel || dados.locacoes.some(l => l.ativo && l.produtoId === produtoId)) {
+    if (!p.disponivel || locacaoAtivaDoProduto(produtoId)) {
         return toast('Não é possível excluir um equipamento locado.', 'erro');
     }
     if (!confirm(`Excluir o equipamento "${p.nome}"? O histórico de locações será mantido.`)) return;
     /* Guarda nome e serie nas locacoes antigas para o historico continuar legivel */
     const atualizacoes = { ['produtos/' + produtoId]: null };
-    dados.locacoes.filter(l => l.produtoId === produtoId).forEach(l => {
+    dados.locacoes.filter(l => locacaoTemProduto(l, produtoId)).forEach(l => {
+        if (l.itens) {
+            Object.keys(l.itens).forEach(ch => {
+                if (l.itens[ch].produtoId !== produtoId) return;
+                if (!l.itens[ch].nome) atualizacoes['locacoes/' + l.id + '/itens/' + ch + '/nome'] = p.nome;
+                if (!l.itens[ch].serie) atualizacoes['locacoes/' + l.id + '/itens/' + ch + '/serie'] = p.serie || '';
+            });
+        }
+        if (l.produtoId !== produtoId) return;
         if (!l.produtoNome) atualizacoes['locacoes/' + l.id + '/produtoNome'] = p.nome;
         if (!l.produtoSerie) atualizacoes['locacoes/' + l.id + '/produtoSerie'] = p.serie || '';
     });

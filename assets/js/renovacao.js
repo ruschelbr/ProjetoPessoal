@@ -13,6 +13,9 @@ function abrirRenovacao(locacaoId) {
     const inicio = fimAtual(loc);
     const duracaoAnterior = Math.max(1, diasEntre(ultimo.inicio, ultimo.fim));
     const numero = periodos.length + 1;
+    const ativos = itensAtivosDe(loc);
+    const varios = itensDe(loc).length > 1;
+    if (!ativos.length) return toast('Nenhum item com o cliente para renovar.', 'erro');
 
     const modal = abrirModal({
         titulo: 'Renovar locação',
@@ -40,7 +43,10 @@ function abrirRenovacao(locacaoId) {
                     </div>
                 </div>
                 ${htmlAtalhosPrazo()}
-                ${htmlCamposValor()}
+                <div class="field">
+                    <label>${varios ? 'Valor de cada equipamento neste período *' : 'Valor deste período *'}</label>
+                    <div data-itens></div>
+                </div>
                 <p class="hint" data-resumo></p>
 
                 <div class="form-actions">
@@ -54,11 +60,14 @@ function abrirRenovacao(locacaoId) {
     const previewEl = form.querySelector('[data-preview]');
     const resumoEl = form.querySelector('[data-resumo]');
     const obterDias = () => diasEntre(inicio, form.fim.value);
-    const valores = ligarCamposValor(form, obterDias);
+    const valores = montarItensPreco(form.querySelector('[data-itens]'), {
+        obterDias,
+        aoMudar: () => atualizar()
+    });
 
     function atualizar() {
         const dias = obterDias();
-        const v = valores.ler();
+        const v = { valor: valores.total() };
         const totalAnterior = totalSemAjuste(loc);
 
         let html = '';
@@ -85,14 +94,18 @@ function abrirRenovacao(locacaoId) {
 
         resumoEl.innerHTML = dias <= 0
             ? '<span class="texto-perigo">A nova devolução precisa ser depois de ' + fmtData(inicio) + '.</span>'
-            : `Período de ${dias} ${plural(dias, 'dia')}.`;
+            : `Período de ${dias} ${plural(dias, 'dia')}.` +
+              (varios && ativos.length < itensDe(loc).length ? ` Renovando só os ${ativos.length} ${plural(ativos.length, 'item', 'itens')} que estão com o cliente.` : '');
     }
 
     const aoMudarDatas = () => { valores.recalcular(); atualizar(); };
     form.fim.addEventListener('change', aoMudarDatas);
-    form.valorTotal.addEventListener('input', atualizar);
-    form.valorDiaria.addEventListener('input', atualizar);
     ligarAtalhosPrazo(form, () => inicio, form.fim, aoMudarDatas);
+    /* Sugere o mesmo valor do periodo anterior para cada item */
+    ativos.forEach(it => {
+        const anterior = valorItemNoPeriodo(ultimo, it.chave, loc);
+        valores.adicionar({ id: it.produtoId, nome: nomeItem(it), serie: it.serie }, anterior > 0 ? anterior : undefined, it.chave, true);
+    });
     atualizar();
 
     form.addEventListener('submit', async e => {
@@ -101,26 +114,42 @@ function abrirRenovacao(locacaoId) {
         if (!atual || !atual.ativo) return toast('Esta locação não está mais ativa.', 'erro');
         if (fimAtual(atual) !== inicio) return toast('A locação foi alterada em outro lugar. Feche e abra de novo.', 'erro');
         if (obterDias() <= 0) return toast('A nova devolução precisa ser depois de ' + fmtData(inicio) + '.', 'erro');
-        const v = valores.ler();
-        if (!(v.valor > 0)) return toast('Informe o valor do novo período.', 'erro');
+        const ativosAgora = itensAtivosDe(atual).map(i => i.chave);
+        const itens = valores.ler();
+        if (itens.some(i => !ativosAgora.includes(i.chave))) return toast('Algum item foi devolvido enquanto isso. Feche e abra de novo.', 'erro');
+        const semValor = valores.semValor();
+        if (semValor.length) return toast(varios ? `Informe o valor de: ${semValor.map(i => i.nome).join(', ')}.` : 'Informe o valor do novo período.', 'erro');
+        if (typeof conflitoReserva === 'function') {
+            for (const it of itens) {
+                const r = conflitoReserva(it.produtoId, inicio, form.fim.value);
+                if (r) return toast(`${it.nome} está reservado a partir de ${fmtData(r.inicio)} (${r.clienteNome || 'outro cliente'}). Escolha uma data até ${fmtData(r.inicio)}.`, 'erro');
+            }
+        }
 
+        const total = valores.total();
         const novo = {
             inicio,
             fim: form.fim.value,
-            valor: v.valor,
-            valorDiario: v.valorDiario,
-            tipoPreco: v.tipoPreco,
+            valor: total,
+            valorDiario: arred(total / obterDias()),
+            tipoPreco: valores.modo() === 'dia' ? 'diaria' : 'total',
+            itens: {},
             criadoEm: Date.now()
         };
+        itens.forEach(i => { novo.itens[i.chave] = i.valor; });
         const resumo = camposResumo([...periodosParaGravar(atual), novo]);
         const atualizacoes = prefixar('locacoes/' + locacaoId + '/', resumo);
+        if (!atual.itens) atualizacoes['locacoes/' + locacaoId + '/itens'] = itensParaGravar(atual);
+        const novoTotal = totalDevido({ ...atual, ...resumo });
         adicionarEvento(atualizacoes, 'renovacao', atual, {
             valor: novo.valor,
-            detalhe: `Preço ${resumo.periodos.length}: ${fmtData(novo.inicio)} → ${fmtData(novo.fim)} · novo total ${dinheiro(resumo.valorTotal + taxaEntregaDe(atual))}`
+            detalhe: `Preço ${resumo.periodos.length}: ${fmtData(novo.inicio)} → ${fmtData(novo.fim)}` +
+                (varios ? ' · ' + itens.map(i => `${i.nome} (${dinheiro(i.valor)})`).join(', ') : '') +
+                ` · novo total ${dinheiro(novoTotal)}`
         });
 
         const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes),
-            `Renovada até ${fmtData(novo.fim)} · total ${dinheiro(resumo.valorTotal + taxaEntregaDe(atual))}`);
+            `Renovada até ${fmtData(novo.fim)} · total ${dinheiro(novoTotal)}`);
         if (ok) modal.fechar();
     });
 }

@@ -1,57 +1,8 @@
 'use strict';
 
 /* =========================================================
-   Campos de valor: total do periodo <-> diaria
-   O que for digitado por ultimo e mantido; o outro e calculado.
+   Pecas comuns dos formularios
    ========================================================= */
-
-function ligarCamposValor(form, obterDias) {
-    const campoTotal = form.querySelector('[name=valorTotal]');
-    const campoDiaria = form.querySelector('[name=valorDiaria]');
-    let ultimo = 'total';
-
-    function preencherDiaria() {
-        const dias = obterDias();
-        const total = parseFloat(campoTotal.value);
-        campoDiaria.value = dias > 0 && !isNaN(total) ? arred(total / dias).toFixed(2) : '';
-    }
-
-    function preencherTotal() {
-        const dias = obterDias();
-        const diaria = parseFloat(campoDiaria.value);
-        campoTotal.value = dias > 0 && !isNaN(diaria) ? arred(diaria * dias).toFixed(2) : '';
-    }
-
-    campoTotal.addEventListener('input', () => { ultimo = 'total'; preencherDiaria(); });
-    campoDiaria.addEventListener('input', () => { ultimo = 'diaria'; preencherTotal(); });
-
-    return {
-        recalcular() { if (ultimo === 'diaria') preencherTotal(); else preencherDiaria(); },
-        ler() {
-            const total = arred(campoTotal.value);
-            const dias = obterDias();
-            return {
-                valor: total,
-                valorDiario: ultimo === 'diaria' ? arred(campoDiaria.value) : (dias > 0 ? arred(total / dias) : total),
-                tipoPreco: ultimo
-            };
-        }
-    };
-}
-
-function htmlCamposValor() {
-    return `
-        <div class="form-grid">
-            <div class="field">
-                <label>Valor do período (R$) *</label>
-                <input type="number" name="valorTotal" step="0.01" min="0" inputmode="decimal" placeholder="0,00">
-            </div>
-            <div class="field">
-                <label>ou valor por dia (R$)</label>
-                <input type="number" name="valorDiaria" step="0.01" min="0" inputmode="decimal" placeholder="0,00">
-            </div>
-        </div>`;
-}
 
 function htmlAtalhosPrazo() {
     return `
@@ -74,8 +25,218 @@ function ligarAtalhosPrazo(form, obterInicio, campoFim, aoMudar) {
     });
 }
 
+/* Equipamento livre para sair agora (nao locado e nao em manutencao). */
+function produtoLivreAgora(p) {
+    return !!p && p.disponivel !== false && !p.manutencao && !locacaoAtivaDoProduto(p.id);
+}
+
 /* =========================================================
-   Nova locacao
+   Lista de itens com preco (um valor por equipamento)
+   O valor pode ser digitado por periodo ou por dia.
+   ========================================================= */
+
+function montarItensPreco(container, opcoes) {
+    const estado = {
+        modo: 'periodo',
+        itens: [] /* { chave, produtoId, nome, serie, valor (texto digitado), fixo } */
+    };
+    let contador = 0;
+
+    container.innerHTML = `
+        <div class="itens-preco">
+            <div class="itens-preco-topo">
+                <div class="chips" data-modo>
+                    <button type="button" class="chip active" data-m="periodo">Valor do período</button>
+                    <button type="button" class="chip" data-m="dia">Valor por dia</button>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" data-igualar hidden>Mesmo valor para todos</button>
+            </div>
+            <div data-linhas></div>
+        </div>`;
+
+    const linhasEl = container.querySelector('[data-linhas]');
+    const igualarEl = container.querySelector('[data-igualar]');
+
+    function dias() { return opcoes.obterDias(); }
+
+    function valorPeriodo(item) {
+        const v = parseFloat(item.valor);
+        if (isNaN(v)) return 0;
+        return estado.modo === 'dia' ? arred(v * Math.max(0, dias())) : arred(v);
+    }
+
+    function valorDia(item) {
+        const v = parseFloat(item.valor);
+        if (isNaN(v)) return 0;
+        const d = dias();
+        return estado.modo === 'dia' ? arred(v) : (d > 0 ? arred(v / d) : 0);
+    }
+
+    function render() {
+        igualarEl.hidden = estado.itens.length < 2;
+        if (!estado.itens.length) {
+            linhasEl.innerHTML = `<p class="muted pad-sm">${esc(opcoes.textoVazio || 'Nenhum equipamento selecionado.')}</p>`;
+            return;
+        }
+        linhasEl.innerHTML = estado.itens.map(item => `
+            <div class="item-preco" data-chave="${esc(item.chave)}">
+                <div class="item-preco-nome">
+                    <strong>${esc(item.nome)}</strong>
+                    <small class="muted">Série ${esc(item.serie || '—')}</small>
+                </div>
+                <div class="item-preco-valor">
+                    <input type="number" step="0.01" min="0" inputmode="decimal" placeholder="${estado.modo === 'dia' ? 'R$/dia' : 'R$ período'}" value="${esc(item.valor)}" data-valor>
+                    <small class="muted" data-calc></small>
+                </div>
+                ${item.fixo ? '<span></span>' : `<button type="button" class="icon-btn" title="Remover" data-remover>&times;</button>`}
+            </div>`).join('');
+        atualizarCalculos();
+    }
+
+    function atualizarCalculos() {
+        linhasEl.querySelectorAll('.item-preco').forEach(linha => {
+            const item = estado.itens.find(i => i.chave === linha.dataset.chave);
+            if (!item) return;
+            const calc = linha.querySelector('[data-calc]');
+            if (item.valor === '' || isNaN(parseFloat(item.valor))) { calc.textContent = ''; return; }
+            calc.textContent = estado.modo === 'dia'
+                ? `= ${dinheiro(valorPeriodo(item))} no período`
+                : (dias() > 0 ? `${dinheiro(valorDia(item))}/dia` : '');
+        });
+        if (opcoes.aoMudar) opcoes.aoMudar();
+    }
+
+    linhasEl.addEventListener('input', e => {
+        const linha = e.target.closest('.item-preco');
+        if (!linha || !e.target.matches('[data-valor]')) return;
+        const item = estado.itens.find(i => i.chave === linha.dataset.chave);
+        if (item) item.valor = e.target.value;
+        atualizarCalculos();
+    });
+    linhasEl.addEventListener('click', e => {
+        if (!e.target.closest('[data-remover]')) return;
+        const linha = e.target.closest('.item-preco');
+        const item = estado.itens.find(i => i.chave === linha.dataset.chave);
+        if (item) api.remover(item.produtoId);
+    });
+    container.querySelector('[data-modo]').addEventListener('click', e => {
+        const b = e.target.closest('[data-m]');
+        if (!b || b.dataset.m === estado.modo) return;
+        /* Converte os valores ja digitados para o novo modo */
+        const d = dias();
+        estado.itens.forEach(item => {
+            const v = parseFloat(item.valor);
+            if (isNaN(v) || d <= 0) return;
+            item.valor = b.dataset.m === 'dia' ? arred(v / d).toFixed(2) : arred(v * d).toFixed(2);
+        });
+        estado.modo = b.dataset.m;
+        container.querySelectorAll('[data-modo] .chip').forEach(c => c.classList.toggle('active', c === b));
+        render();
+    });
+    igualarEl.addEventListener('click', () => {
+        const primeiro = estado.itens.find(i => i.valor !== '' && !isNaN(parseFloat(i.valor)));
+        if (!primeiro) return toast('Digite o valor do primeiro item.', 'alerta');
+        estado.itens.forEach(i => { i.valor = primeiro.valor; });
+        render();
+    });
+
+    const api = {
+        adicionar(produto, valorInicial, chave, fixo) {
+            if (estado.itens.some(i => i.produtoId === produto.id)) return;
+            estado.itens.push({
+                chave: chave || 'i' + (Date.now().toString(36)) + (contador++),
+                produtoId: produto.id,
+                nome: produto.nome,
+                serie: produto.serie || '',
+                valor: valorInicial !== undefined && valorInicial !== null && valorInicial !== '' ? arred(valorInicial).toFixed(2) : '',
+                fixo: !!fixo
+            });
+            render();
+            const inputs = linhasEl.querySelectorAll('[data-valor]');
+            if (!fixo && inputs.length && valorInicial === undefined) inputs[inputs.length - 1].focus();
+        },
+        remover(produtoId) {
+            estado.itens = estado.itens.filter(i => i.produtoId !== produtoId);
+            render();
+            if (opcoes.aoRemover) opcoes.aoRemover(produtoId);
+        },
+        tem(produtoId) { return estado.itens.some(i => i.produtoId === produtoId); },
+        quantidade() { return estado.itens.length; },
+        recalcular() { atualizarCalculos(); },
+        modo() { return estado.modo; },
+        total() { return arred(estado.itens.reduce((s, i) => s + valorPeriodo(i), 0)); },
+        /* Itens que faltam valor */
+        semValor() { return estado.itens.filter(i => !(valorPeriodo(i) > 0)); },
+        ler() {
+            return estado.itens.map(i => ({
+                chave: i.chave,
+                produtoId: i.produtoId,
+                nome: i.nome,
+                serie: i.serie,
+                valor: valorPeriodo(i),
+                valorDiario: valorDia(i)
+            }));
+        }
+    };
+    render();
+    return api;
+}
+
+/* Seletor de equipamentos (lista com filtro); clique adiciona/remove. */
+function montarSeletorEquip(container, opcoes) {
+    container.innerHTML = `
+        <div class="seletor-equip">
+            <div class="seletor-filtros">
+                <select data-cat>
+                    <option value="">Todas as categorias</option>
+                    ${opcoesSelect(Object.keys(CATEGORIAS))}
+                </select>
+                <input type="search" data-busca placeholder="Buscar equipamento..." autocomplete="off">
+            </div>
+            <div class="seletor-lista" data-lista></div>
+        </div>`;
+    const cat = container.querySelector('[data-cat]');
+    const busca = container.querySelector('[data-busca]');
+    const lista = container.querySelector('[data-lista]');
+    if (opcoes.categoriaInicial) cat.value = opcoes.categoriaInicial;
+
+    function render() {
+        const termo = normalizar(busca.value);
+        let itens = dados.produtos.filter(p => !p.manutencao || opcoes.selecionado(p.id));
+        if (cat.value) itens = itens.filter(p => p.categoria === cat.value);
+        if (termo) itens = itens.filter(p => normalizar(p.nome + ' ' + p.serie + ' ' + labelCategoria(p)).includes(termo));
+        const comStatus = itens.map(p => ({ p, bloqueio: opcoes.bloqueio(p) }))
+            .filter(x => !x.bloqueio || opcoes.mostrarBloqueados || opcoes.selecionado(x.p.id))
+            .sort((a, b) => (a.bloqueio ? 1 : 0) - (b.bloqueio ? 1 : 0) || normalizar(a.p.nome).localeCompare(normalizar(b.p.nome)));
+
+        if (!comStatus.length) {
+            lista.innerHTML = `<p class="muted pad">${esc(opcoes.textoVazio || 'Nenhum equipamento disponível com esse filtro.')}</p>`;
+            return;
+        }
+        lista.innerHTML = comStatus.map(({ p, bloqueio }) => {
+            const sel = opcoes.selecionado(p.id);
+            return `
+                <button type="button" class="item-escolha${sel ? ' selecionado' : ''}${bloqueio && !sel ? ' bloqueado' : ''}" data-id="${esc(p.id)}"${bloqueio && !sel ? ' disabled' : ''}>
+                    <span class="item-titulo">${sel ? '✓ ' : ''}${esc(p.nome)}</span>
+                    <span class="item-sub">${esc(labelCategoria(p))} · Série ${esc(p.serie)}${p.categoria === 'Notebooks' && p.temPlacaVideo ? ' · GPU' : ''}${bloqueio ? ` · <span class="texto-alerta">${esc(bloqueio)}</span>` : ''}</span>
+                </button>`;
+        }).join('');
+    }
+
+    lista.addEventListener('click', e => {
+        const b = e.target.closest('.item-escolha');
+        if (!b || b.disabled) return;
+        opcoes.alternar(b.dataset.id);
+        render();
+    });
+    cat.addEventListener('change', render);
+    busca.addEventListener('input', render);
+    render();
+    return { render };
+}
+
+/* =========================================================
+   Nova locacao (um ou varios equipamentos)
    ========================================================= */
 
 function novaLocacao(pre) {
@@ -103,21 +264,6 @@ function novaLocacao(pre) {
                     </select>
                 </div>
 
-                <div class="field">
-                    <label>Equipamento *</label>
-                    <div class="seletor-equip">
-                        <div class="seletor-filtros">
-                            <select name="filtroCategoria">
-                                <option value="">Todas as categorias</option>
-                                ${opcoesSelect(Object.keys(CATEGORIAS))}
-                            </select>
-                            <input type="search" name="filtroBusca" placeholder="Buscar equipamento disponível..." autocomplete="off">
-                        </div>
-                        <div class="seletor-lista" data-lista-equip></div>
-                    </div>
-                    <input type="hidden" name="produtoId" value="${esc(pre.produtoId || '')}">
-                </div>
-
                 <div class="form-grid">
                     <div class="field">
                         <label>Início *</label>
@@ -130,7 +276,15 @@ function novaLocacao(pre) {
                 </div>
                 ${htmlAtalhosPrazo()}
 
-                ${htmlCamposValor()}
+                <div class="field">
+                    <label>Equipamentos * <small class="muted">(clique para adicionar quantos quiser)</small></label>
+                    <div data-seletor></div>
+                </div>
+
+                <div class="field">
+                    <label>Itens e valores</label>
+                    <div data-itens></div>
+                </div>
 
                 <label class="check check-linha"><input type="checkbox" name="comEntrega"> Com entrega (cobrar taxa de entrega)</label>
                 <div class="entrega-box" data-entrega hidden>
@@ -149,7 +303,7 @@ function novaLocacao(pre) {
                         <input type="text" name="enderecoEntrega" placeholder="Endereço onde o equipamento será entregue">
                     </div>
                 </div>
-                <p class="hint" data-resumo-valor></p>
+                <p class="hint resumo-valor" data-resumo-valor></p>
 
                 <div data-pagamento-inicial></div>
 
@@ -173,63 +327,72 @@ function novaLocacao(pre) {
     const form = modal.corpo.querySelector('form');
     const campoInicio = form.inicio;
     const campoFim = form.fim;
-    const listaEl = form.querySelector('[data-lista-equip]');
     const resumoEl = form.querySelector('[data-resumo-valor]');
-
-    const preProduto = pre.produtoId ? produtoPorId(pre.produtoId) : null;
-    if (preProduto) form.filtroCategoria.value = preProduto.categoria || '';
-
     const obterDias = () => diasEntre(campoInicio.value, campoFim.value);
-    const valores = ligarCamposValor(form, obterDias);
+
+    /* Motivo pelo qual um equipamento nao pode sair nestas datas (ou ''). */
+    function bloqueio(p) {
+        if (p.manutencao) return 'em manutenção';
+        if (!produtoLivreAgora(p)) {
+            const l = locacaoAtivaDoProduto(p.id);
+            return l ? `locado até ${fmtDataCurta(fimAtual(l))}` : 'indisponível';
+        }
+        if (typeof conflitoReserva === 'function') {
+            const r = conflitoReserva(p.id, campoInicio.value, campoFim.value);
+            if (r) return `reservado a partir de ${fmtDataCurta(r.inicio)}`;
+        }
+        return '';
+    }
+
+    const itensCtl = montarItensPreco(form.querySelector('[data-itens]'), {
+        obterDias,
+        textoVazio: 'Selecione os equipamentos acima.',
+        aoMudar: () => atualizarResumo(),
+        aoRemover: () => seletor && seletor.render()
+    });
+
+    let seletor = null;
+    seletor = montarSeletorEquip(form.querySelector('[data-seletor]'), {
+        categoriaInicial: pre.produtoId && produtoPorId(pre.produtoId) ? produtoPorId(pre.produtoId).categoria : '',
+        selecionado: id => itensCtl.tem(id),
+        bloqueio,
+        mostrarBloqueados: true,
+        alternar: id => {
+            if (itensCtl.tem(id)) itensCtl.remover(id);
+            else itensCtl.adicionar(produtoPorId(id));
+        }
+    });
+
+    if (pre.produtoId && produtoPorId(pre.produtoId) && !bloqueio(produtoPorId(pre.produtoId))) {
+        itensCtl.adicionar(produtoPorId(pre.produtoId));
+        seletor.render();
+    }
+
+    function taxaEntrega() {
+        return form.comEntrega.checked ? arred(form.taxaEntrega.value) : 0;
+    }
 
     function atualizarResumo() {
         const dias = obterDias();
-        const v = valores.ler();
         if (dias <= 0) {
             resumoEl.innerHTML = '<span class="texto-perigo">A devolução precisa ser depois do início.</span>';
-        } else {
-            const taxa = form.comEntrega.checked ? arred(form.taxaEntrega.value) : 0;
-            const total = arred(v.valor + taxa);
-            resumoEl.innerHTML = `${dias} ${plural(dias, 'dia')}` +
-                (v.valor > 0 ? ` · Período ${dinheiro(v.valor)}` : '') +
-                (taxa > 0 ? ` + entrega ${dinheiro(taxa)}` : '') +
-                (total > 0 ? ` · Total <strong>${dinheiro(total)}</strong>` : '');
-        }
-    }
-
-    function renderListaEquip() {
-        const cat = form.filtroCategoria.value;
-        const termo = normalizar(form.filtroBusca.value);
-        const selecionado = form.produtoId.value;
-        let lista = dados.produtos.filter(p => p.disponivel || p.id === selecionado);
-        if (cat) lista = lista.filter(p => p.categoria === cat);
-        if (termo) lista = lista.filter(p => normalizar(p.nome + ' ' + p.serie + ' ' + labelCategoria(p)).includes(termo));
-        lista.sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
-
-        if (!lista.length) {
-            listaEl.innerHTML = '<p class="muted pad">Nenhum equipamento disponível com esse filtro.</p>';
             return;
         }
-        listaEl.innerHTML = lista.map(p => `
-            <button type="button" class="item-escolha${p.id === selecionado ? ' selecionado' : ''}" data-id="${esc(p.id)}">
-                <span class="item-titulo">${esc(p.nome)}</span>
-                <span class="item-sub">${esc(labelCategoria(p))} · Série ${esc(p.serie)}${p.categoria === 'Notebooks' && p.temPlacaVideo ? ' · GPU' : ''}</span>
-            </button>`).join('');
+        const subtotal = itensCtl.total();
+        const taxa = taxaEntrega();
+        const n = itensCtl.quantidade();
+        resumoEl.innerHTML = `${dias} ${plural(dias, 'dia')}` +
+            (n ? ` · ${n} ${plural(n, 'equipamento')}` : '') +
+            (subtotal > 0 ? ` · ${dinheiro(subtotal)}` : '') +
+            (taxa > 0 ? ` + entrega ${dinheiro(taxa)}` : '') +
+            (subtotal + taxa > 0 ? ` · Total <strong>${dinheiro(subtotal + taxa)}</strong>` : '');
     }
+    /* usado pelo pagamento inicial para comparar com o total */
+    form.totalLocacao = () => arred(itensCtl.total() + taxaEntrega());
 
-    listaEl.addEventListener('click', e => {
-        const b = e.target.closest('.item-escolha');
-        if (!b) return;
-        form.produtoId.value = b.dataset.id;
-        listaEl.querySelectorAll('.item-escolha').forEach(x => x.classList.toggle('selecionado', x === b));
-    });
-    form.filtroCategoria.addEventListener('change', renderListaEquip);
-    form.filtroBusca.addEventListener('input', renderListaEquip);
-
-    const aoMudarDatas = () => { valores.recalcular(); atualizarResumo(); };
+    const aoMudarDatas = () => { itensCtl.recalcular(); seletor.render(); atualizarResumo(); };
     campoInicio.addEventListener('change', aoMudarDatas);
     campoFim.addEventListener('change', aoMudarDatas);
-    form.valorTotal.addEventListener('input', atualizarResumo);
     form.taxaEntrega.addEventListener('input', atualizarResumo);
     form.comEntrega.addEventListener('change', () => {
         form.querySelector('[data-entrega]').hidden = !form.comEntrega.checked;
@@ -244,52 +407,57 @@ function novaLocacao(pre) {
         const cli = clientePorId(form.clienteId.value);
         if (form.comEntrega.checked && cli && cli.endereco) form.enderecoEntrega.value = cli.endereco;
     });
-    form.valorDiaria.addEventListener('input', atualizarResumo);
     ligarAtalhosPrazo(form, () => campoInicio.value, campoFim, aoMudarDatas);
 
     if (typeof montarPagamentoInicial === 'function') montarPagamentoInicial(form.querySelector('[data-pagamento-inicial]'));
-
-    renderListaEquip();
     atualizarResumo();
 
     form.addEventListener('submit', async e => {
         e.preventDefault();
-        const clienteId = form.clienteId.value;
-        const produtoId = form.produtoId.value;
-        const produto = produtoPorId(produtoId);
-        const cliente = clientePorId(clienteId);
+        const cliente = clientePorId(form.clienteId.value);
         const dias = obterDias();
-        const v = valores.ler();
+        const itens = itensCtl.ler();
 
         if (!cliente) return toast('Selecione o cliente.', 'erro');
-        if (!produto) return toast('Selecione o equipamento.', 'erro');
-        if (!produto.disponivel || dados.locacoes.some(l => l.ativo && l.produtoId === produtoId)) {
-            return toast('Este equipamento já está locado.', 'erro');
-        }
         if (dias <= 0) return toast('A data de devolução precisa ser depois do início.', 'erro');
-        if (!(v.valor > 0)) return toast('Informe o valor do período.', 'erro');
-        const taxa = form.comEntrega.checked ? arred(form.taxaEntrega.value) : 0;
+        if (!itens.length) return toast('Selecione pelo menos um equipamento.', 'erro');
+        const semValor = itensCtl.semValor();
+        if (semValor.length) return toast(`Informe o valor de: ${semValor.map(i => i.nome).join(', ')}.`, 'erro');
+        for (const it of itens) {
+            const motivo = bloqueio(produtoPorId(it.produtoId) || { id: it.produtoId, disponivel: false });
+            if (motivo) return toast(`${it.nome}: ${motivo}.`, 'erro');
+        }
+        const taxa = taxaEntrega();
         if (form.comEntrega.checked && !(taxa > 0)) return toast('Informe o valor da taxa de entrega.', 'erro');
 
         const arquivo = form.contrato.files[0];
         if (arquivo && arquivo.size > TAMANHO_MAX_CONTRATO) return toast('Contrato muito grande (máximo 5 MB).', 'erro');
 
         const id = novoId();
+        const total = arred(itens.reduce((s, i) => s + i.valor, 0));
         const periodo = {
             inicio: campoInicio.value,
             fim: campoFim.value,
-            valor: v.valor,
-            valorDiario: v.valorDiario,
-            tipoPreco: v.tipoPreco,
+            valor: total,
+            valorDiario: arred(total / dias),
+            tipoPreco: itensCtl.modo() === 'dia' ? 'diaria' : 'total',
+            itens: {},
             criadoEm: Date.now()
         };
+        const itensObj = {};
+        itens.forEach((it, ordem) => {
+            periodo.itens[it.chave] = it.valor;
+            itensObj[it.chave] = { produtoId: it.produtoId, nome: it.nome, serie: it.serie || '', devolucaoId: null, ordem };
+        });
+
         const locacao = {
             id,
-            produtoId,
-            clienteId,
-            produtoNome: produto.nome,
-            produtoSerie: produto.serie || '',
+            produtoId: itens[0].produtoId,
+            produtoNome: itens[0].nome,
+            produtoSerie: itens[0].serie || '',
+            clienteId: cliente.id,
             clienteNome: cliente.nome,
+            itens: itensObj,
             ativo: true,
             criadoEm: Date.now(),
             observacoes: form.observacoes.value.trim(),
@@ -311,15 +479,19 @@ function novaLocacao(pre) {
             if (pag) locacao.pagamentos = { [pag.id]: pag };
         }
 
-        const atualizacoes = {
-            ['locacoes/' + id]: locacao,
-            ['produtos/' + produtoId + '/disponivel']: false,
-            ['produtos/' + produtoId + '/locacaoId']: id
-        };
+        const atualizacoes = { ['locacoes/' + id]: locacao };
+        itens.forEach(it => {
+            atualizacoes['produtos/' + it.produtoId + '/disponivel'] = false;
+            atualizacoes['produtos/' + it.produtoId + '/locacaoId'] = id;
+        });
+        if (pre.reservaId && typeof camposConversaoReserva === 'function') {
+            Object.assign(atualizacoes, camposConversaoReserva(pre.reservaId, id));
+        }
         adicionarEvento(atualizacoes, 'locacao', locacao, {
             data: periodo.inicio,
-            valor: arred(periodo.valor + taxa),
-            detalhe: `Preço 1: ${fmtData(periodo.inicio)} → ${fmtData(periodo.fim)} (${dinheiro(periodo.valor)})` +
+            valor: arred(total + taxa),
+            detalhe: `Preço 1: ${fmtData(periodo.inicio)} → ${fmtData(periodo.fim)} · ` +
+                itens.map(i => `${i.nome} (${dinheiro(i.valor)})`).join(', ') +
                 (taxa > 0 ? ` · entrega ${dinheiro(taxa)}${locacao.taxaEntrega.endereco ? ' em ' + locacao.taxaEntrega.endereco : ''}` : '')
         });
         toArray(locacao.pagamentos).forEach(pag => {
@@ -334,6 +506,8 @@ function novaLocacao(pre) {
         modal.fechar();
         if (arquivo) salvarContrato(id, arquivo);
     });
+
+    return { modal, form, itensCtl, seletor };
 }
 
 /* =========================================================
@@ -342,14 +516,21 @@ function novaLocacao(pre) {
 
 function htmlPeriodos(loc) {
     const periodos = periodosDe(loc);
-    const ajuste = ajusteDe(loc);
+    const itens = itensDe(loc);
+    const varios = itens.length > 1;
     let html = '<div class="periodos">';
     periodos.forEach((p, i) => {
         const dias = diasEntre(p.inicio, p.fim);
+        let detalheItens = '';
+        if (varios && p.itens) {
+            detalheItens = '<div class="periodo-itens">' + itens
+                .filter(it => p.itens[it.chave] !== undefined)
+                .map(it => `<span>${esc(nomeItem(it))} <strong>${dinheiro(p.itens[it.chave])}</strong></span>`).join('') + '</div>';
+        }
         html += `
             <div class="periodo">
                 <span class="periodo-num">Preço ${i + 1}</span>
-                <span class="periodo-datas">${fmtData(p.inicio)} → ${fmtData(p.fim)} <small class="muted">(${dias} ${plural(dias, 'dia')}${p.valorDiario ? ' · ' + dinheiro(p.valorDiario) + '/dia' : ''})</small></span>
+                <span class="periodo-datas">${fmtData(p.inicio)} → ${fmtData(p.fim)} <small class="muted">(${dias} ${plural(dias, 'dia')}${p.valorDiario ? ' · ' + dinheiro(p.valorDiario) + '/dia' : ''})</small>${detalheItens}</span>
                 <strong class="periodo-valor">${dinheiro(p.valor)}</strong>
             </div>`;
     });
@@ -361,22 +542,25 @@ function htmlPeriodos(loc) {
                 <strong class="periodo-valor">${dinheiro(taxaEntregaDe(loc))}</strong>
             </div>`;
     }
-    if (taxaRetiradaDe(loc) > 0) {
-        html += `
-            <div class="periodo">
-                <span class="periodo-num">Retirada</span>
-                <span class="periodo-datas">${esc((loc.taxaRetirada && loc.taxaRetirada.endereco) || 'Taxa de retirada')}</span>
-                <strong class="periodo-valor">${dinheiro(taxaRetiradaDe(loc))}</strong>
-            </div>`;
-    }
-    if (ajuste !== 0) {
-        html += `
-            <div class="periodo periodo-ajuste">
-                <span class="periodo-num">${ajuste < 0 ? 'Desconto' : 'Acréscimo'}</span>
-                <span class="periodo-datas">${esc(loc.ajusteMotivo || (loc.periodos ? 'Ajuste na devolução' : 'Multa por atraso'))}</span>
-                <strong class="periodo-valor">${ajuste < 0 ? '− ' : '+ '}${dinheiro(Math.abs(ajuste))}</strong>
-            </div>`;
-    }
+    devolucoesDe(loc).forEach(d => {
+        if (d.taxaRetirada && Number(d.taxaRetirada.valor) > 0) {
+            html += `
+                <div class="periodo">
+                    <span class="periodo-num">Retirada</span>
+                    <span class="periodo-datas">${esc(d.taxaRetirada.endereco || 'Taxa de retirada')} <small class="muted">(${fmtData(d.data)})</small></span>
+                    <strong class="periodo-valor">${dinheiro(d.taxaRetirada.valor)}</strong>
+                </div>`;
+        }
+        const ajuste = arred(d.ajuste);
+        if (ajuste) {
+            html += `
+                <div class="periodo periodo-ajuste">
+                    <span class="periodo-num">${ajuste < 0 ? 'Desconto' : 'Acréscimo'}</span>
+                    <span class="periodo-datas">${esc(d.ajusteMotivo || 'Ajuste na devolução')} <small class="muted">(${fmtData(d.data)})</small></span>
+                    <strong class="periodo-valor">${ajuste < 0 ? '− ' : '+ '}${dinheiro(Math.abs(ajuste))}</strong>
+                </div>`;
+        }
+    });
     html += `
             <div class="periodo periodo-total">
                 <span class="periodo-num">Total</span>
@@ -397,6 +581,48 @@ function htmlResumoFinanceiro(loc) {
         </div>`;
 }
 
+function htmlItensLocacao(loc) {
+    const itens = itensDe(loc);
+    const devs = devolucoesDe(loc);
+    const ultimo = periodosDe(loc).slice(-1)[0];
+    return '<div class="periodos">' + itens.map(it => {
+        const p = produtoPorId(it.produtoId);
+        const dev = it.devolucaoId ? devs.find(d => d.id === it.devolucaoId) : null;
+        const cond = dev && dev.condicoes ? dev.condicoes[it.chave] : '';
+        const status = !it.devolucaoId
+            ? badge('Com o cliente', 'info')
+            : badge('Devolvido' + (dev ? ' ' + fmtDataCurta(dev.data) : ''), cond === 'Danificado' ? 'perigo' : cond === 'Pequenos danos' ? 'alerta' : 'ok');
+        return `
+            <div class="periodo">
+                <span class="periodo-num">${p ? esc(p.categoria || 'Item') : 'Item'}</span>
+                <span class="periodo-datas">${esc(nomeItem(it))} <small class="muted">· Série ${esc(it.serie || (p && p.serie) || '—')}${cond ? ' · ' + esc(cond) : ''}</small></span>
+                <span class="periodo-valor">${!it.devolucaoId && itens.length > 1 ? `<small class="muted">${dinheiro(valorItemNoPeriodo(ultimo, it.chave, loc))}</small> ` : ''}${status}</span>
+            </div>`;
+    }).join('') + '</div>';
+}
+
+function htmlDevolucoes(loc) {
+    const devs = devolucoesDe(loc);
+    if (!devs.length) return '';
+    const itens = itensDe(loc);
+    /* So a devolucao mais recente pode ser desfeita, para nao bagunçar o que veio depois */
+    const ultima = devs.reduce((a, b) => ((b.registradoEm || 0) >= (a.registradoEm || 0) ? b : a));
+    return `<h3 class="secao-titulo">${devs.length > 1 ? 'Devoluções' : 'Devolução'}</h3>` + devs.map(d => {
+        const nomes = d.itens.map(ch => {
+            const it = itens.find(i => i.chave === ch);
+            return it ? nomeItem(it) : ch;
+        });
+        return `
+            <div class="dev-bloco">
+                <div class="dev-bloco-topo">
+                    <strong>${fmtData(d.data)}</strong>
+                    ${d === ultima && typeof desfazerDevolucao === 'function' ? `<button class="btn btn-ghost btn-sm" onclick="desfazerDevolucao('${esc(loc.id)}','${esc(d.id)}')">Desfazer</button>` : ''}
+                </div>
+                <div class="muted">${itens.length > 1 ? esc(nomes.join(', ')) + ' · ' : ''}Recebido por ${esc(d.recebidoPor || '—')}${d.observacao ? ' · ' + esc(d.observacao) : ''}</div>
+            </div>`;
+    }).join('');
+}
+
 function abrirDetalhesLocacao(locacaoId) {
     abrirModal({
         titulo: 'Locação',
@@ -407,20 +633,23 @@ function abrirDetalhesLocacao(locacaoId) {
                 modal.corpo.innerHTML = vazio('Locação não encontrada.');
                 return;
             }
-            const produto = produtoPorId(loc.produtoId);
             const cliente = clientePorId(loc.clienteId);
+            const itens = itensDe(loc);
             const sit = situacaoDe(loc);
             const pag = statusPagamento(loc);
             modal.definirTitulo(nomeProdutoDe(loc));
+            const produtoUnico = itens.length === 1 ? produtoPorId(itens[0].produtoId) : null;
 
             modal.corpo.innerHTML = `
                 <div class="det-topo">
                     <div>
                         <div class="det-cliente">${esc(nomeClienteDe(loc))}</div>
-                        <div class="muted">${cliente && cliente.telefone ? esc(cliente.telefone) : ''}${produto ? ' · ' + esc(labelCategoria(produto)) + ' · Série ' + esc(produto.serie) : ''}</div>
+                        <div class="muted">${cliente && cliente.telefone ? esc(cliente.telefone) : ''}${produtoUnico ? ' · ' + esc(labelCategoria(produtoUnico)) + ' · Série ' + esc(produtoUnico.serie) : ''}</div>
                     </div>
                     <div class="det-badges">${badge(sit.texto, sit.classe)} ${badge(pag.texto, pag.classe)}</div>
                 </div>
+
+                ${itens.length > 1 ? `<h3 class="secao-titulo">Equipamentos (${itens.length})</h3>${htmlItensLocacao(loc)}` : ''}
 
                 <h3 class="secao-titulo">Períodos e valores</h3>
                 ${htmlPeriodos(loc)}
@@ -429,18 +658,11 @@ function abrirDetalhesLocacao(locacaoId) {
                 ${htmlResumoFinanceiro(loc)}
                 <div data-extra-pagamentos></div>
 
-                ${!loc.ativo ? `
-                    <h3 class="secao-titulo">Devolução</h3>
-                    <div class="info-grid">
-                        ${linhaInfo('Devolvido em', fmtData(loc.dataDevolucaoReal))}
-                        ${linhaInfo('Condição', esc(loc.condicao || '—'))}
-                        ${linhaInfo('Recebido por', esc(loc.devolucaoRecebidaPor || '—'))}
-                    </div>` : ''}
+                ${htmlDevolucoes(loc)}
 
-                ${loc.observacoes || loc.observacaoDevolucao ? `
+                ${loc.observacoes ? `
                     <h3 class="secao-titulo">Observações</h3>
-                    ${loc.observacoes ? `<p class="obs">${esc(loc.observacoes)}</p>` : ''}
-                    ${loc.observacaoDevolucao ? `<p class="obs"><strong>Na devolução:</strong> ${esc(loc.observacaoDevolucao)}</p>` : ''}` : ''}
+                    <p class="obs">${esc(loc.observacoes)}</p>` : ''}
 
                 <h3 class="secao-titulo">Entrega</h3>
                 <div class="linha-acoes">
@@ -475,36 +697,49 @@ function acoesLocacaoHtml(loc) {
     const id = esc(loc.id);
     let html = '';
     if (loc.ativo) {
+        if (typeof removerUltimoPeriodo === 'function' && periodosDe(loc).length > 1) {
+            html += `<button class="btn btn-danger-ghost" onclick="removerUltimoPeriodo('${id}')">Remover último período</button>`;
+        }
         if (typeof abrirRenovacao === 'function') html += `<button class="btn" onclick="abrirRenovacao('${id}')">Renovar</button>`;
         if (typeof abrirPagamento === 'function') html += `<button class="btn" onclick="abrirPagamento('${id}')">Registrar pagamento</button>`;
-        html += `<button class="btn btn-primary" onclick="abrirDevolucao('${id}')">Devolver</button>`;
-        if (typeof removerUltimoPeriodo === 'function' && periodosDe(loc).length > 1) {
-            html = `<button class="btn btn-danger-ghost" onclick="removerUltimoPeriodo('${id}')">Remover último período</button>` + html;
-        }
-    } else {
-        if (typeof abrirPagamento === 'function' && saldoDe(loc) > 0) html += `<button class="btn" onclick="abrirPagamento('${id}')">Registrar pagamento</button>`;
-        if (typeof reabrirLocacao === 'function') html += `<button class="btn btn-ghost" onclick="reabrirLocacao('${id}')">Desfazer devolução</button>`;
+        const ativos = itensAtivosDe(loc).length;
+        html += `<button class="btn btn-primary" onclick="abrirDevolucao('${id}')">${itensDe(loc).length > 1 && ativos > 0 ? 'Devolver itens' : 'Devolver'}</button>`;
+    } else if (typeof abrirPagamento === 'function' && saldoDe(loc) > 0) {
+        html += `<button class="btn btn-primary" onclick="abrirPagamento('${id}')">Registrar pagamento</button>`;
     }
     return html;
 }
 
 /* =========================================================
-   Devolucao
+   Devolucao (total ou parcial)
    ========================================================= */
 
 function abrirDevolucao(locacaoId) {
     const loc = locacaoPorId(locacaoId);
     if (!loc || !loc.ativo) return toast('Locação não está ativa.', 'erro');
+    const ativos = itensAtivosDe(loc);
+    const varios = itensDe(loc).length > 1;
+
+    const linhasItens = ativos.map(it => `
+        <div class="dev-item">
+            <label class="check">${varios ? `<input type="checkbox" name="item" value="${esc(it.chave)}" checked>` : ''} <span><strong>${esc(nomeItem(it))}</strong> <small class="muted">· Série ${esc(it.serie || '—')}</small></span></label>
+            <select name="cond_${esc(it.chave)}">${opcoesSelect(CONDICOES, 'Perfeito')}</select>
+        </div>`).join('');
 
     const modal = abrirModal({
-        titulo: 'Devolver equipamento',
+        titulo: varios ? 'Devolver equipamentos' : 'Devolver equipamento',
         corpo: `
             <form class="form" novalidate>
                 <div class="det-topo">
                     <div>
-                        <div class="det-cliente">${esc(nomeProdutoDe(loc))}</div>
-                        <div class="muted">${esc(nomeClienteDe(loc))} · previsto para ${fmtData(fimAtual(loc))}</div>
+                        <div class="det-cliente">${esc(nomeClienteDe(loc))}</div>
+                        <div class="muted">Devolução prevista para ${fmtData(fimAtual(loc))}</div>
                     </div>
+                </div>
+                <div class="field">
+                    <label>${varios ? 'Itens devolvidos agora e condição de cada um *' : 'Condição do equipamento *'}</label>
+                    <div class="dev-itens">${linhasItens}</div>
+                    ${varios ? '<p class="hint" style="margin:6px 0 0">Desmarque os itens que continuam com o cliente.</p>' : ''}
                 </div>
                 <div class="form-grid">
                     <div class="field">
@@ -512,15 +747,9 @@ function abrirDevolucao(locacaoId) {
                         <input type="date" name="data" value="${hojeISO()}" required>
                     </div>
                     <div class="field">
-                        <label>Condição do equipamento *</label>
-                        <select name="condicao" required>
-                            ${opcoesSelect(CONDICOES, 'Perfeito')}
-                        </select>
+                        <label>Recebido por *</label>
+                        <input type="text" name="recebidoPor" value="${esc(operadorAtual())}" placeholder="Quem recebeu o equipamento">
                     </div>
-                </div>
-                <div class="field">
-                    <label>Recebido por *</label>
-                    <input type="text" name="recebidoPor" value="${esc(operadorAtual())}" placeholder="Quem recebeu o equipamento">
                 </div>
                 <p class="hint" data-aviso-prazo></p>
                 <label class="check check-linha"><input type="checkbox" name="comRetirada"> Com retirada (fomos buscar, cobrar taxa de retirada)</label>
@@ -537,6 +766,7 @@ function abrirDevolucao(locacaoId) {
                     </div>
                 </div>
                 <div data-ajuste></div>
+                <div data-manutencao></div>
                 <div class="field">
                     <label>Observação</label>
                     <textarea name="observacao" rows="2" placeholder="Opcional"></textarea>
@@ -552,8 +782,20 @@ function abrirDevolucao(locacaoId) {
     const form = modal.corpo.querySelector('form');
     const avisoEl = form.querySelector('[data-aviso-prazo]');
     const resumoEl = form.querySelector('[data-resumo-devolucao]');
+
+    function chavesSelecionadas() {
+        if (!varios) return ativos.map(i => i.chave);
+        return [...form.querySelectorAll('[name=item]:checked')].map(c => c.value);
+    }
+    function taxaDaRetirada() {
+        return form.comRetirada.checked ? arred(form.taxaRetirada.value) : 0;
+    }
+
     const ajusteCtl = typeof montarAjusteDevolucao === 'function'
-        ? montarAjusteDevolucao(form.querySelector('[data-ajuste]'), loc, () => form.data.value, atualizar)
+        ? montarAjusteDevolucao(form.querySelector('[data-ajuste]'), loc, () => form.data.value, atualizar, chavesSelecionadas)
+        : null;
+    const manutCtl = typeof montarManutencaoNaDevolucao === 'function'
+        ? montarManutencaoNaDevolucao(form.querySelector('[data-manutencao]'), loc, form, chavesSelecionadas)
         : null;
 
     function atualizar() {
@@ -563,19 +805,18 @@ function abrirDevolucao(locacaoId) {
         else avisoEl.textContent = 'Devolução na data prevista.';
 
         const ajuste = ajusteCtl ? ajusteCtl.valor() : 0;
-        const total = arred(totalSemAjuste(loc) + taxaDaRetirada() + ajuste);
+        const total = arred(totalDevido(loc) + taxaDaRetirada() + ajuste);
         const saldo = arred(total - totalPago(loc));
+        const restantes = ativos.length - chavesSelecionadas().length;
         resumoEl.innerHTML = `
+            ${varios && restantes > 0 ? `<p class="hint">${restantes} ${plural(restantes, 'item', 'itens')} ${restantes === 1 ? 'continua' : 'continuam'} com o cliente e a locação segue ativa.</p>` : ''}
             <div class="resumo-fin">
-                <div><span>Total final</span><strong>${dinheiro(total)}</strong></div>
+                <div><span>Total da locação</span><strong>${dinheiro(total)}</strong></div>
                 <div><span>Pago</span><strong class="texto-ok">${dinheiro(totalPago(loc))}</strong></div>
                 <div><span>${saldo < 0 ? 'Crédito' : 'A receber'}</span><strong class="${saldo > 0 ? 'texto-perigo' : ''}">${dinheiro(Math.abs(saldo))}</strong></div>
             </div>`;
     }
 
-    function taxaDaRetirada() {
-        return form.comRetirada.checked ? arred(form.taxaRetirada.value) : 0;
-    }
     form.comRetirada.addEventListener('change', () => {
         form.querySelector('[data-retirada]').hidden = !form.comRetirada.checked;
         if (form.comRetirada.checked) form.taxaRetirada.focus();
@@ -583,12 +824,23 @@ function abrirDevolucao(locacaoId) {
     });
     form.taxaRetirada.addEventListener('input', atualizar);
     form.data.addEventListener('change', () => { if (ajusteCtl) ajusteCtl.atualizarSugestoes(); atualizar(); });
+    form.addEventListener('change', e => {
+        if (e.target.name === 'item' || (e.target.name || '').startsWith('cond_')) {
+            if (ajusteCtl) ajusteCtl.atualizarSugestoes();
+            if (manutCtl) manutCtl.atualizar();
+            atualizar();
+        }
+    });
     atualizar();
 
     form.addEventListener('submit', async e => {
         e.preventDefault();
         const atual = locacaoPorId(locacaoId);
         if (!atual || !atual.ativo) return toast('Esta locação já foi devolvida.', 'erro');
+        const chaves = chavesSelecionadas();
+        const ativosAgora = itensAtivosDe(atual).map(i => i.chave);
+        if (!chaves.length) return toast('Marque pelo menos um item para devolver.', 'erro');
+        if (chaves.some(c => !ativosAgora.includes(c))) return toast('Algum item já foi devolvido. Feche e abra de novo.', 'erro');
         if (!form.data.value) return toast('Informe a data da devolução.', 'erro');
         if (diasEntre(inicioDe(atual), form.data.value) < 0) return toast('A devolução não pode ser antes do início da locação.', 'erro');
 
@@ -596,42 +848,77 @@ function abrirDevolucao(locacaoId) {
         const motivo = ajusteCtl ? ajusteCtl.motivo() : '';
         const taxaRet = taxaDaRetirada();
         if (form.comRetirada.checked && !(taxaRet > 0)) return toast('Informe o valor da taxa de retirada.', 'erro');
-        if (totalSemAjuste(atual) + taxaRet + ajuste < 0) return toast('O desconto não pode ser maior que o valor contratado.', 'erro');
+        if (totalDevido(atual) + taxaRet + ajuste < 0) return toast('O desconto não pode ser maior que o valor contratado.', 'erro');
         const recebidoPor = form.recebidoPor.value.trim();
         if (!recebidoPor) return toast('Informe quem recebeu o equipamento.', 'erro');
+
+        const devId = novoId();
+        const condicoes = {};
+        chaves.forEach(c => { condicoes[c] = form['cond_' + c].value; });
+        const devolucao = {
+            id: devId,
+            data: form.data.value,
+            itens: chaves,
+            condicoes,
+            recebidoPor,
+            observacao: form.observacao.value.trim(),
+            ajuste,
+            ajusteMotivo: motivo,
+            taxaRetirada: taxaRet > 0 ? { valor: taxaRet, endereco: form.enderecoRetirada.value.trim() } : null,
+            registradoEm: Date.now(),
+            responsavel: operadorAtual()
+        };
+
         const base = 'locacoes/' + locacaoId + '/';
+        const itensObj = itensParaGravar(atual);
+        chaves.forEach(c => { itensObj[c].devolucaoId = devId; });
+        const encerra = Object.values(itensObj).every(i => i.devolucaoId);
+
         const atualizacoes = {
-            [base + 'ativo']: false,
-            [base + 'dataDevolucaoReal']: form.data.value,
-            [base + 'condicao']: form.condicao.value,
-            [base + 'observacaoDevolucao']: form.observacao.value.trim(),
-            [base + 'ajuste']: ajuste,
-            [base + 'ajusteMotivo']: motivo,
-            [base + 'taxaRetirada']: taxaRet > 0 ? { valor: taxaRet, endereco: form.enderecoRetirada.value.trim() } : null,
-            [base + 'valorFinal']: arred(totalSemAjuste(atual) + taxaRet + ajuste),
-            [base + 'devolvidoEm']: Date.now(),
-            [base + 'devolucaoRecebidaPor']: recebidoPor
+            [base + 'itens']: itensObj,
+            [base + 'devolucoes/' + devId]: devolucao
         };
         if (!atual.periodos) Object.assign(atualizacoes, prefixar(base, camposResumo(periodosParaGravar(atual))));
 
-        const produto = produtoPorId(atual.produtoId);
-        if (produto && produto.locacaoId === locacaoId) {
-            atualizacoes['produtos/' + produto.id + '/disponivel'] = true;
-            atualizacoes['produtos/' + produto.id + '/locacaoId'] = null;
+        const futura = { ...atual, itens: itensObj, devolucoes: { ...(atual.devolucoes || {}), [devId]: devolucao } };
+        if (encerra) {
+            Object.assign(atualizacoes, {
+                [base + 'ativo']: false,
+                [base + 'dataDevolucaoReal']: form.data.value,
+                [base + 'devolvidoEm']: Date.now(),
+                [base + 'valorFinal']: totalDevido({ ...futura, ativo: false })
+            });
         }
 
-        const partesDetalhe = ['Condição: ' + form.condicao.value];
-        if (taxaRet > 0) partesDetalhe.push('retirada ' + dinheiro(taxaRet) + (form.enderecoRetirada.value.trim() ? ' em ' + form.enderecoRetirada.value.trim() : ''));
+        const paraManutencao = manutCtl ? manutCtl.selecionados() : [];
+        itensDe(atual).filter(i => chaves.includes(i.chave)).forEach(i => {
+            const produto = produtoPorId(i.produtoId);
+            if (!produto || (produto.locacaoId && produto.locacaoId !== locacaoId)) return;
+            atualizacoes['produtos/' + produto.id + '/locacaoId'] = null;
+            if (paraManutencao.includes(i.chave) && typeof camposEntrarManutencao === 'function') {
+                Object.assign(atualizacoes, camposEntrarManutencao(produto, manutCtl.motivo(i.chave)));
+                atualizacoes['produtos/' + produto.id + '/disponivel'] = true;
+            } else {
+                atualizacoes['produtos/' + produto.id + '/disponivel'] = true;
+            }
+        });
+
+        const nomes = itensDe(atual).filter(i => chaves.includes(i.chave)).map(i => nomeItem(i) + ' (' + condicoes[i.chave] + ')');
+        const partesDetalhe = [(varios ? (encerra ? 'Devolução final: ' : 'Devolução parcial: ') : 'Condição: ') + (varios ? nomes.join(', ') : condicoes[chaves[0]])];
+        if (taxaRet > 0) partesDetalhe.push('retirada ' + dinheiro(taxaRet) + (devolucao.taxaRetirada.endereco ? ' em ' + devolucao.taxaRetirada.endereco : ''));
         if (ajuste) partesDetalhe.push((ajuste < 0 ? 'desconto ' : 'acréscimo ') + dinheiro(Math.abs(ajuste)) + (motivo ? ' (' + motivo + ')' : ''));
-        if (form.observacao.value.trim()) partesDetalhe.push(form.observacao.value.trim());
+        if (paraManutencao.length) partesDetalhe.push('enviado para manutenção');
+        if (devolucao.observacao) partesDetalhe.push(devolucao.observacao);
         adicionarEvento(atualizacoes, 'devolucao', atual, {
             data: form.data.value,
-            valor: arred(totalSemAjuste(atual) + taxaRet + ajuste),
+            valor: totalDevido(futura),
             recebidoPor,
+            devolucaoId: devId,
             detalhe: partesDetalhe.join(' · ')
         });
 
-        const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes), 'Devolução registrada!');
+        const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes),
+            encerra ? 'Devolução registrada!' : 'Devolução parcial registrada!');
         if (ok) modal.fechar();
     });
 }

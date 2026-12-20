@@ -175,14 +175,106 @@ function totalContratado(loc) {
     return arred(periodosDe(loc).reduce((s, p) => s + (Number(p.valor) || 0), 0));
 }
 
-/* Ajuste aplicado na devolucao (desconto negativo, acrescimo positivo).
-   Locacoes antigas devolvidas guardavam multa em valorFinal. */
-function ajusteDe(loc) {
-    if (loc.ajuste !== undefined && loc.ajuste !== null) return arred(loc.ajuste);
-    if (!loc.ativo && !loc.periodos && loc.valorFinal !== undefined && loc.valorFinal !== null) {
-        return arred(Number(loc.valorFinal) - Number(loc.valorTotal || 0));
+/* =========================================================
+   Itens da locacao (varios equipamentos)
+   Formato novo: loc.itens = { chave: { produtoId, nome, serie, devolucaoId } }
+   Formato antigo: um unico equipamento em loc.produtoId (chave 'principal').
+   ========================================================= */
+
+const CHAVE_ITEM_UNICO = 'principal';
+
+function itensDe(loc) {
+    if (loc.itens) {
+        return Object.keys(loc.itens).map(chave => ({ ...loc.itens[chave], chave }))
+            .sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
     }
-    return 0;
+    const p = produtoPorId(loc.produtoId);
+    return [{
+        chave: CHAVE_ITEM_UNICO,
+        produtoId: loc.produtoId,
+        nome: p ? p.nome : (loc.produtoNome || 'Equipamento removido'),
+        serie: p ? p.serie : (loc.produtoSerie || ''),
+        devolucaoId: loc.ativo ? null : 'legado',
+        ordem: 0
+    }];
+}
+
+function itensAtivosDe(loc) {
+    return itensDe(loc).filter(i => !i.devolucaoId);
+}
+
+function nomeItem(item) {
+    const p = produtoPorId(item.produtoId);
+    return p ? p.nome : (item.nome || 'Equipamento removido');
+}
+
+/* Itens prontos para gravar (sem a chave repetida dentro). */
+function itensParaGravar(loc) {
+    const saida = {};
+    itensDe(loc).forEach((i, ordem) => {
+        saida[i.chave] = {
+            produtoId: i.produtoId || '',
+            nome: nomeItem(i),
+            serie: i.serie || '',
+            devolucaoId: i.devolucaoId && i.devolucaoId !== 'legado' ? i.devolucaoId : null,
+            ordem
+        };
+    });
+    return saida;
+}
+
+/* Valor de um item dentro de um periodo. */
+function valorItemNoPeriodo(periodo, chave, loc) {
+    if (periodo.itens) return arred(periodo.itens[chave] || 0);
+    /* Periodo antigo sem divisao: o valor e do item unico */
+    return itensDe(loc).length === 1 ? arred(periodo.valor) : 0;
+}
+
+/* Locacao ativa que esta com o equipamento agora (ou null). */
+function locacaoAtivaDoProduto(produtoId) {
+    return dados.locacoes.find(l => l.ativo && itensAtivosDe(l).some(i => i.produtoId === produtoId)) || null;
+}
+
+function locacaoTemProduto(loc, produtoId) {
+    return itensDe(loc).some(i => i.produtoId === produtoId);
+}
+
+/* =========================================================
+   Devolucoes (pode haver varias: devolucao parcial)
+   loc.devolucoes = { id: { data, itens: [chaves], condicoes, recebidoPor,
+                            observacao, ajuste, ajusteMotivo, taxaRetirada } }
+   ========================================================= */
+
+function devolucoesDe(loc) {
+    if (loc.devolucoes) {
+        return toArray(loc.devolucoes).map(d => ({ ...d, itens: toArray(d.itens) }))
+            .sort((a, b) => String(a.data).localeCompare(String(b.data)) || (a.registradoEm || 0) - (b.registradoEm || 0));
+    }
+    if (loc.ativo || !loc.dataDevolucaoReal) return [];
+    /* Devolucao no formato antigo (gravada direto na locacao) */
+    let ajuste = 0;
+    if (loc.ajuste !== undefined && loc.ajuste !== null) ajuste = arred(loc.ajuste);
+    else if (!loc.periodos && loc.valorFinal !== undefined && loc.valorFinal !== null) {
+        ajuste = arred(Number(loc.valorFinal) - Number(loc.valorTotal || 0));
+    }
+    return [{
+        id: 'legado',
+        legado: true,
+        data: loc.dataDevolucaoReal,
+        itens: [CHAVE_ITEM_UNICO],
+        condicoes: { [CHAVE_ITEM_UNICO]: loc.condicao || '' },
+        recebidoPor: loc.devolucaoRecebidaPor || '',
+        observacao: loc.observacaoDevolucao || '',
+        ajuste,
+        ajusteMotivo: loc.ajusteMotivo || (loc.periodos ? '' : (ajuste ? 'Multa por atraso' : '')),
+        taxaRetirada: loc.taxaRetirada || null,
+        registradoEm: loc.devolvidoEm || 0
+    }];
+}
+
+/* Soma dos ajustes de todas as devolucoes (desconto negativo, acrescimo positivo). */
+function ajusteDe(loc) {
+    return arred(devolucoesDe(loc).reduce((s, d) => s + (Number(d.ajuste) || 0), 0));
 }
 
 /* Taxa de entrega cobrada a parte dos periodos. */
@@ -192,7 +284,7 @@ function taxaEntregaDe(loc) {
 
 /* Taxa de retirada (buscar o equipamento na devolucao). */
 function taxaRetiradaDe(loc) {
-    return loc.taxaRetirada ? arred(loc.taxaRetirada.valor) : 0;
+    return arred(devolucoesDe(loc).reduce((s, d) => s + (d.taxaRetirada ? Number(d.taxaRetirada.valor) || 0 : 0), 0));
 }
 
 /* Periodos + taxas (antes de desconto/acrescimo da devolucao). */
@@ -238,9 +330,16 @@ function statusPagamento(loc) {
     return { chave: 'pendente', texto: 'Pendente', classe: 'perigo' };
 }
 
+/* Nome resumido: "Notebook X" ou "Notebook X + 4 itens". */
 function nomeProdutoDe(loc) {
-    const p = produtoPorId(loc.produtoId);
-    return p ? p.nome : (loc.produtoNome || 'Equipamento removido');
+    const itens = itensDe(loc);
+    const primeiro = nomeItem(itens[0]);
+    return itens.length > 1 ? `${primeiro} + ${itens.length - 1} ${plural(itens.length - 1, 'item', 'itens')}` : primeiro;
+}
+
+/* Todos os nomes e series, para busca. */
+function textoItensDe(loc) {
+    return itensDe(loc).map(i => nomeItem(i) + ' ' + (i.serie || '')).join(' ');
 }
 
 function nomeClienteDe(loc) {
