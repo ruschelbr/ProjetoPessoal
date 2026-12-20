@@ -288,6 +288,14 @@ function novoId() {
 
 /* Escuta produtos, clientes e locacoes em tempo real. O SDK baixa uma vez
    e depois recebe apenas as alteracoes. Contratos (arquivos) nunca sao baixados aqui. */
+/* Fica true quando as regras do Firebase nao liberam a area 'eventos'.
+   Nesse caso o sistema continua funcionando normalmente, so sem gravar o log. */
+let logBloqueado = false;
+
+function erroDePermissao(err) {
+    return /permission/i.test(String((err && (err.code || err.message)) || ''));
+}
+
 function escutarDados(aoMudar) {
     ['produtos', 'clientes', 'locacoes', 'eventos'].forEach(chave => {
         db.ref(chave).on('value', snap => {
@@ -297,6 +305,13 @@ function escutarDados(aoMudar) {
             aoMudar(chave);
         }, err => {
             console.error('Erro ao ler ' + chave + ':', err);
+            if (chave === 'eventos') {
+                logBloqueado = true;
+                dados.eventos = [];
+                dados.carregado.eventos = true;
+                aoMudar(chave);
+                return;
+            }
             toast('Sem permissão para ler os dados (' + chave + ').', 'erro');
         });
     });
@@ -310,6 +325,27 @@ function escutarDados(aoMudar) {
 /* Grava varios caminhos de uma vez (tudo ou nada).
    Se estiver offline, o Firebase guarda localmente e sincroniza depois. */
 function gravar(atualizacoes) {
+    if (logBloqueado) atualizacoes = semLog(atualizacoes);
+    return gravarDireto(atualizacoes).catch(err => {
+        /* Se a falha foi so por causa do log, salva o resto sem ele */
+        const semEventos = semLog(atualizacoes);
+        if (erroDePermissao(err) && Object.keys(semEventos).length < Object.keys(atualizacoes).length) {
+            logBloqueado = true;
+            return gravarDireto(semEventos);
+        }
+        throw err;
+    });
+}
+
+function semLog(atualizacoes) {
+    const saida = {};
+    Object.keys(atualizacoes).forEach(k => {
+        if (!k.startsWith('eventos/') && !k.startsWith('meta/')) saida[k] = atualizacoes[k];
+    });
+    return saida;
+}
+
+function gravarDireto(atualizacoes) {
     return new Promise((resolve, reject) => {
         let finalizado = false;
         const timer = setTimeout(() => {
@@ -358,6 +394,7 @@ function operadorAtual() {
 
 /* Adiciona um evento ao objeto de gravacao (multi-caminho). */
 function adicionarEvento(atualizacoes, tipo, loc, extras) {
+    if (logBloqueado) return null;
     const id = novoId();
     const evento = {
         id,
@@ -381,6 +418,7 @@ function adicionarEvento(atualizacoes, tipo, loc, extras) {
 /* Cria uma unica vez os eventos das locacoes que ja existiam antes do log.
    IDs fixos evitam duplicar se dois computadores rodarem ao mesmo tempo. */
 function migrarEventosUmaVez() {
+    if (logBloqueado) return;
     db.ref('meta/eventosMigrados').once('value').then(snap => {
         if (snap.val() === true) return;
         const jaRegistrado = new Set(dados.eventos.map(e => e.tipo + ':' + (e.pagamentoId || e.locacaoId)));

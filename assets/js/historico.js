@@ -48,6 +48,15 @@ function renderHistorico() {
         lista.innerHTML = skeletonLinhas(6);
         return;
     }
+    if (logBloqueado) {
+        chipsEl.innerHTML = '';
+        resumoEl.textContent = '';
+        lista.innerHTML = `<div class="vazio"><p><strong>O histórico ainda não está liberado no Firebase.</strong></p>
+            <p>As regras do banco de dados não permitem ler nem gravar a área <code>eventos</code>.
+            O sistema continua funcionando normalmente, mas os registros do histórico não estão sendo salvos.
+            Libere <code>eventos</code> e <code>meta</code> nas regras do Realtime Database e recarregue a página.</p></div>`;
+        return;
+    }
 
     chipsEl.innerHTML = GRUPOS_HISTORICO.map(([v, t]) =>
         `<button class="chip${filtrosHist.grupo === v ? ' active' : ''}" onclick="definirGrupoHist('${v}')">${t}</button>`).join('');
