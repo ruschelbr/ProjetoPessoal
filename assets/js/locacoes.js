@@ -361,6 +361,14 @@ function htmlPeriodos(loc) {
                 <strong class="periodo-valor">${dinheiro(taxaEntregaDe(loc))}</strong>
             </div>`;
     }
+    if (taxaRetiradaDe(loc) > 0) {
+        html += `
+            <div class="periodo">
+                <span class="periodo-num">Retirada</span>
+                <span class="periodo-datas">${esc((loc.taxaRetirada && loc.taxaRetirada.endereco) || 'Taxa de retirada')}</span>
+                <strong class="periodo-valor">${dinheiro(taxaRetiradaDe(loc))}</strong>
+            </div>`;
+    }
     if (ajuste !== 0) {
         html += `
             <div class="periodo periodo-ajuste">
@@ -515,6 +523,19 @@ function abrirDevolucao(locacaoId) {
                     <input type="text" name="recebidoPor" value="${esc(operadorAtual())}" placeholder="Quem recebeu o equipamento">
                 </div>
                 <p class="hint" data-aviso-prazo></p>
+                <label class="check check-linha"><input type="checkbox" name="comRetirada"> Com retirada (fomos buscar, cobrar taxa de retirada)</label>
+                <div class="entrega-box" data-retirada hidden>
+                    <div class="form-grid">
+                        <div class="field">
+                            <label>Taxa de retirada (R$) *</label>
+                            <input type="number" name="taxaRetirada" step="0.01" min="0" inputmode="decimal" placeholder="0,00">
+                        </div>
+                        <div class="field">
+                            <label>Endereço da retirada</label>
+                            <input type="text" name="enderecoRetirada" value="${esc((loc.taxaEntrega && loc.taxaEntrega.endereco) || (clientePorId(loc.clienteId) || {}).endereco || '')}">
+                        </div>
+                    </div>
+                </div>
                 <div data-ajuste></div>
                 <div class="field">
                     <label>Observação</label>
@@ -542,7 +563,7 @@ function abrirDevolucao(locacaoId) {
         else avisoEl.textContent = 'Devolução na data prevista.';
 
         const ajuste = ajusteCtl ? ajusteCtl.valor() : 0;
-        const total = arred(totalSemAjuste(loc) + ajuste);
+        const total = arred(totalSemAjuste(loc) + taxaDaRetirada() + ajuste);
         const saldo = arred(total - totalPago(loc));
         resumoEl.innerHTML = `
             <div class="resumo-fin">
@@ -552,6 +573,15 @@ function abrirDevolucao(locacaoId) {
             </div>`;
     }
 
+    function taxaDaRetirada() {
+        return form.comRetirada.checked ? arred(form.taxaRetirada.value) : 0;
+    }
+    form.comRetirada.addEventListener('change', () => {
+        form.querySelector('[data-retirada]').hidden = !form.comRetirada.checked;
+        if (form.comRetirada.checked) form.taxaRetirada.focus();
+        atualizar();
+    });
+    form.taxaRetirada.addEventListener('input', atualizar);
     form.data.addEventListener('change', () => { if (ajusteCtl) ajusteCtl.atualizarSugestoes(); atualizar(); });
     atualizar();
 
@@ -564,7 +594,9 @@ function abrirDevolucao(locacaoId) {
 
         const ajuste = ajusteCtl ? ajusteCtl.valor() : 0;
         const motivo = ajusteCtl ? ajusteCtl.motivo() : '';
-        if (totalSemAjuste(atual) + ajuste < 0) return toast('O desconto não pode ser maior que o valor contratado.', 'erro');
+        const taxaRet = taxaDaRetirada();
+        if (form.comRetirada.checked && !(taxaRet > 0)) return toast('Informe o valor da taxa de retirada.', 'erro');
+        if (totalSemAjuste(atual) + taxaRet + ajuste < 0) return toast('O desconto não pode ser maior que o valor contratado.', 'erro');
         const recebidoPor = form.recebidoPor.value.trim();
         if (!recebidoPor) return toast('Informe quem recebeu o equipamento.', 'erro');
         const base = 'locacoes/' + locacaoId + '/';
@@ -575,7 +607,8 @@ function abrirDevolucao(locacaoId) {
             [base + 'observacaoDevolucao']: form.observacao.value.trim(),
             [base + 'ajuste']: ajuste,
             [base + 'ajusteMotivo']: motivo,
-            [base + 'valorFinal']: arred(totalSemAjuste(atual) + ajuste),
+            [base + 'taxaRetirada']: taxaRet > 0 ? { valor: taxaRet, endereco: form.enderecoRetirada.value.trim() } : null,
+            [base + 'valorFinal']: arred(totalSemAjuste(atual) + taxaRet + ajuste),
             [base + 'devolvidoEm']: Date.now(),
             [base + 'devolucaoRecebidaPor']: recebidoPor
         };
@@ -588,11 +621,12 @@ function abrirDevolucao(locacaoId) {
         }
 
         const partesDetalhe = ['Condição: ' + form.condicao.value];
+        if (taxaRet > 0) partesDetalhe.push('retirada ' + dinheiro(taxaRet) + (form.enderecoRetirada.value.trim() ? ' em ' + form.enderecoRetirada.value.trim() : ''));
         if (ajuste) partesDetalhe.push((ajuste < 0 ? 'desconto ' : 'acréscimo ') + dinheiro(Math.abs(ajuste)) + (motivo ? ' (' + motivo + ')' : ''));
         if (form.observacao.value.trim()) partesDetalhe.push(form.observacao.value.trim());
         adicionarEvento(atualizacoes, 'devolucao', atual, {
             data: form.data.value,
-            valor: arred(totalSemAjuste(atual) + ajuste),
+            valor: arred(totalSemAjuste(atual) + taxaRet + ajuste),
             recebidoPor,
             detalhe: partesDetalhe.join(' · ')
         });

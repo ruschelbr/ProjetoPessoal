@@ -190,9 +190,14 @@ function taxaEntregaDe(loc) {
     return loc.taxaEntrega ? arred(loc.taxaEntrega.valor) : 0;
 }
 
-/* Periodos + taxa de entrega (antes de desconto/acrescimo da devolucao). */
+/* Taxa de retirada (buscar o equipamento na devolucao). */
+function taxaRetiradaDe(loc) {
+    return loc.taxaRetirada ? arred(loc.taxaRetirada.valor) : 0;
+}
+
+/* Periodos + taxas (antes de desconto/acrescimo da devolucao). */
 function totalSemAjuste(loc) {
-    return arred(totalContratado(loc) + taxaEntregaDe(loc));
+    return arred(totalContratado(loc) + taxaEntregaDe(loc) + taxaRetiradaDe(loc));
 }
 
 function totalDevido(loc) {

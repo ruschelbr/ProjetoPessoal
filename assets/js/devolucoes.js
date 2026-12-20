@@ -186,6 +186,7 @@ async function reabrirLocacao(locacaoId) {
             [base + 'valorFinal']: null,
             [base + 'devolvidoEm']: null,
             [base + 'devolucaoRecebidaPor']: null,
+            [base + 'taxaRetirada']: null,
             ['produtos/' + produto.id + '/disponivel']: false,
             ['produtos/' + produto.id + '/locacaoId']: locacaoId
         });
