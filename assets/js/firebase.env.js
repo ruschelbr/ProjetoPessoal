@@ -7,3 +7,7 @@ window.FIREBASE_CONFIG = {
     messagingSenderId: "222522636818",
     appId: "1:222522636818:web:4a98e9577b9847ab9276cb"
 };
+
+/* App Check (reCAPTCHA v3): chave do SITE, que e publica. Vazio = desligado.
+   Nunca coloque aqui a chave SECRETA do reCAPTCHA. */
+window.APP_CHECK_SITE_KEY = '';

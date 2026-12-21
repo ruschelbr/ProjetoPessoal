@@ -48,6 +48,10 @@ body.com-modal { overflow: hidden; }
 html.autenticado #loginScreen { display: none; }
 html:not(.autenticado) #app { display: none; }
 html:not(.admin) .so-admin { display: none !important; }
+/* Selo do reCAPTCHA escondido (o aviso fica na tela de login) para nao cobrir os avisos */
+.grecaptcha-badge { visibility: hidden !important; }
+.aviso-recaptcha { font-size: 11px; color: var(--muted); text-align: center; margin: 14px 0 0; }
+.aviso-recaptcha a { color: inherit; text-decoration: underline; }
 .login-card[hidden] { display: none; }
 .login-card .btn-ghost.btn-bloco { margin-top: 8px; }
 

@@ -27,6 +27,7 @@
             <input type="password" id="senhaLogin" placeholder="Sua senha" autocomplete="current-password" required>
             <button type="submit" class="btn btn-primary btn-bloco">Entrar</button>
             <button type="button" class="btn btn-ghost btn-bloco btn-sm" onclick="esqueciSenha()">Esqueci minha senha</button>
+            <p class="aviso-recaptcha">Protegido pelo reCAPTCHA. Aplicam-se a <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacidade</a> e os <a href="https://policies.google.com/terms" target="_blank" rel="noopener">Termos</a> do Google.</p>
         </form>
 
         <form id="formPrimeiro" class="login-card" data-tela-login="primeiro" hidden>
@@ -207,6 +208,7 @@
     <div id="toastRoot"></div>
 
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-check-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
     <script src="assets/js/firebase.env.js"></script>

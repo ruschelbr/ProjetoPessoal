@@ -332,6 +332,7 @@ function renderEquipe() {
 async function criarContaFuncionario(email, senha) {
     const nomeApp = 'cadastro-' + Date.now();
     const segundo = firebase.initializeApp(window.FIREBASE_CONFIG, nomeApp);
+    ativarAppCheck(segundo);
     try {
         const cred = await segundo.auth().createUserWithEmailAndPassword(email, senha);
         const uid = cred.user.uid;
