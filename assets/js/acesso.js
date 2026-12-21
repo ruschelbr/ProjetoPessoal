@@ -203,7 +203,10 @@ function iniciarApp() {
             migrarEventosUmaVez();
         }
     });
-    if (ehAdmin()) escutarUsuarios();
+    if (ehAdmin()) {
+        escutarUsuarios();
+        carregarInfoBackup();
+    }
     renderizarRota();
 }
 
@@ -301,6 +304,7 @@ function escutarUsuarios() {
 function renderEquipe() {
     const el = document.getElementById('listaEquipe');
     if (!el) return;
+    if (typeof renderInfoBackup === 'function') renderInfoBackup();
     if (!ehAdmin()) {
         el.innerHTML = vazio('Somente o administrador pode ver a equipe.');
         return;

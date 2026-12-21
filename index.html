@@ -84,6 +84,7 @@
                 <div id="dashboardStats" class="stats"></div>
                 <div id="dashboardAlertas"></div>
                 <div id="dashboardReservas"></div>
+                <div id="dashboardBackup"></div>
                 <div class="card">
                     <div class="card-header">
                         <h2>Locações ativas</h2>
@@ -181,6 +182,15 @@
                 <div class="card">
                     <div id="listaEquipe"></div>
                 </div>
+                <div class="card">
+                    <div class="card-header"><h2>Backup</h2></div>
+                    <div class="pad">
+                        <p class="muted">Baixa um arquivo com todos os dados (equipamentos, clientes, locações, pagamentos, reservas, histórico e contratos). Guarde em local seguro, como um pen drive ou Google Drive pessoal: ele contém dados dos clientes.</p>
+                        <p id="infoBackup" class="hint"></p>
+                        <button class="btn btn-primary" onclick="baixarBackup(this)">Baixar backup completo</button>
+                        <p class="hint" style="margin-top:12px">Para restaurar: no Firebase, abra Realtime Database › menu ⋮ › Importar JSON e escolha o arquivo. Isso substitui todos os dados atuais pelos do backup.</p>
+                    </div>
+                </div>
             </section>
 
             <!-- Historico -->
@@ -224,6 +234,7 @@
     <script src="assets/js/devolucoes.js"></script>
     <script src="assets/js/reservas.js"></script>
     <script src="assets/js/manutencao.js"></script>
+    <script src="assets/js/backup.js"></script>
     <script src="assets/js/historico.js"></script>
 </body>
 </html>

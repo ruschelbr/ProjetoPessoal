@@ -82,6 +82,8 @@ function renderDashboard() {
         cartaoStat('Recebido no mês', dinheiro(recebidoMes), new Date().toLocaleDateString('pt-BR', { month: 'long' }));
 
     if (alertasEl && typeof renderAlertas === 'function') renderAlertas(alertasEl, ativas);
+    const backupEl = document.getElementById('dashboardBackup');
+    if (backupEl && typeof htmlLembreteBackup === 'function') backupEl.innerHTML = htmlLembreteBackup();
     const reservasEl = document.getElementById('dashboardReservas');
     if (reservasEl && typeof renderAlertasReservas === 'function') renderAlertasReservas(reservasEl);
 
