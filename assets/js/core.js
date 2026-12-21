@@ -362,8 +362,137 @@ function labelCategoria(p) {
     if (!p) return '';
     let label = p.categoria || '';
     if (p.subcategoria && p.subcategoria !== p.categoria) label += ' · ' + p.subcategoria;
-    if (p.categoria === 'Notebooks' && p.ram) label += ' · ' + p.ram + 'GB';
     return label;
+}
+
+/* =========================================================
+   Especificacoes dos equipamentos (produto.specs)
+   tipo: texto | numero | lista | sim
+   ========================================================= */
+
+const ESTADOS_CONSERVACAO = ['Novo', 'Ótimo', 'Bom', 'Com marcas de uso'];
+const RESOLUCOES = ['HD', 'Full HD', '2K', '4K'];
+
+const SPECS_COMUNS = [
+    { chave: 'marca', rotulo: 'Marca', tipo: 'texto', exemplo: 'Ex: Lenovo, Samsung, Apple' },
+    { chave: 'estado', rotulo: 'Estado de conservação', tipo: 'lista', opcoes: ESTADOS_CONSERVACAO },
+    { chave: 'acessorios', rotulo: 'Acessórios que acompanham', tipo: 'texto', exemplo: 'Ex: carregador, mouse, mochila', largo: true }
+];
+
+const SPECS_CATEGORIA = {
+    'Notebooks': [
+        { chave: 'processador', rotulo: 'Processador', tipo: 'texto', exemplo: 'Ex: i5-1135G7, Ryzen 5 5500U' },
+        { chave: 'velocidade', rotulo: 'Velocidade (GHz)', tipo: 'numero', passo: '0.1', exemplo: 'Ex: 2.4', sufixo: ' GHz' },
+        { chave: 'armazenamentoTipo', rotulo: 'Armazenamento', tipo: 'lista', opcoes: ['SSD', 'HD', 'SSD + HD', 'eMMC'] },
+        { chave: 'armazenamentoGB', rotulo: 'Capacidade (GB)', tipo: 'numero', exemplo: 'Ex: 256', sufixo: ' GB' },
+        { chave: 'tela', rotulo: 'Tela (polegadas)', tipo: 'numero', passo: '0.1', exemplo: 'Ex: 15.6', sufixo: '"' },
+        { chave: 'videoModelo', rotulo: 'Modelo da placa de vídeo', tipo: 'texto', exemplo: 'Ex: RTX 3050, Iris Xe', soComGpu: false },
+        { chave: 'videoMemoria', rotulo: 'Memória de vídeo (GB)', tipo: 'numero', exemplo: 'Ex: 4', sufixo: ' GB', soComGpu: true },
+        { chave: 'sistema', rotulo: 'Sistema operacional', tipo: 'texto', exemplo: 'Ex: Windows 11' }
+    ],
+    'Tablets': [
+        { chave: 'armazenamentoGB', rotulo: 'Armazenamento (GB)', tipo: 'numero', exemplo: 'Ex: 64', sufixo: ' GB' },
+        { chave: 'ramGB', rotulo: 'RAM (GB)', tipo: 'numero', exemplo: 'Ex: 4', sufixo: ' GB' },
+        { chave: 'tela', rotulo: 'Tela (polegadas)', tipo: 'numero', passo: '0.1', exemplo: 'Ex: 10.4', sufixo: '"' },
+        { chave: 'sistema', rotulo: 'Sistema', tipo: 'texto', exemplo: 'Ex: Android 13' },
+        { chave: 'chip', rotulo: 'Chip de celular (4G/5G)', tipo: 'sim' }
+    ],
+    'Celulares': [
+        { chave: 'armazenamentoGB', rotulo: 'Armazenamento (GB)', tipo: 'numero', exemplo: 'Ex: 128', sufixo: ' GB' },
+        { chave: 'cor', rotulo: 'Cor', tipo: 'texto' },
+        { chave: 'bateria', rotulo: 'Saúde da bateria (%)', tipo: 'numero', exemplo: 'Ex: 92', sufixo: '%' },
+        { chave: 'sistema', rotulo: 'Sistema', tipo: 'texto', exemplo: 'Ex: iOS 18' }
+    ],
+    'Monitores': [
+        { chave: 'tela', rotulo: 'Tela (polegadas)', tipo: 'numero', passo: '0.1', sufixo: '"' },
+        { chave: 'resolucao', rotulo: 'Resolução', tipo: 'lista', opcoes: RESOLUCOES },
+        { chave: 'entradas', rotulo: 'Entradas', tipo: 'texto', exemplo: 'Ex: HDMI, VGA, DisplayPort' }
+    ],
+    'TVs': [
+        { chave: 'tela', rotulo: 'Tela (polegadas)', tipo: 'numero', sufixo: '"' },
+        { chave: 'resolucao', rotulo: 'Resolução', tipo: 'lista', opcoes: RESOLUCOES },
+        { chave: 'smart', rotulo: 'Smart TV', tipo: 'sim' },
+        { chave: 'suporte', rotulo: 'Acompanha pedestal/suporte', tipo: 'sim' }
+    ],
+    'Impressoras': [
+        { chave: 'tipoImpressao', rotulo: 'Tipo', tipo: 'lista', opcoes: ['Jato de tinta', 'Tanque de tinta', 'Laser'] },
+        { chave: 'colorida', rotulo: 'Imprime colorido', tipo: 'sim' },
+        { chave: 'conexao', rotulo: 'Conexão', tipo: 'texto', exemplo: 'Ex: USB, Wi-Fi' }
+    ],
+    'Projetores': [
+        { chave: 'lumens', rotulo: 'Brilho (lumens)', tipo: 'numero', exemplo: 'Ex: 3300', sufixo: ' lm' },
+        { chave: 'resolucao', rotulo: 'Resolução', tipo: 'lista', opcoes: RESOLUCOES },
+        { chave: 'entradas', rotulo: 'Entradas', tipo: 'texto', exemplo: 'Ex: HDMI, VGA' }
+    ],
+    'Telas de Projeção': [
+        { chave: 'tamanho', rotulo: 'Tamanho', tipo: 'texto', exemplo: 'Ex: 100 polegadas, 2x1,5 m' },
+        { chave: 'tipoTela', rotulo: 'Tipo', tipo: 'lista', opcoes: ['Tripé', 'Retrátil', 'Fixa'] }
+    ]
+};
+
+function camposSpecDe(categoria) {
+    return [...(SPECS_CATEGORIA[categoria] || []), ...SPECS_COMUNS];
+}
+
+function valorSpecTexto(campo, v) {
+    if (v === undefined || v === null || v === '') return '';
+    if (campo.tipo === 'sim') return v ? 'Sim' : 'Não';
+    if (campo.tipo === 'numero') return String(v).replace('.', ',') + (campo.sufixo || '');
+    return String(v);
+}
+
+/* Lista { rotulo, valor } das especificacoes preenchidas. */
+function specsDe(p) {
+    const specs = (p && p.specs) || {};
+    const lista = [];
+    if (p && p.categoria === 'Notebooks') {
+        if (p.ram) lista.push({ rotulo: 'RAM', valor: p.ram + ' GB' });
+        lista.push({ rotulo: 'Placa de vídeo', valor: p.temPlacaVideo ? 'Dedicada' : 'Integrada' });
+    }
+    camposSpecDe(p && p.categoria).forEach(c => {
+        const t = valorSpecTexto(c, specs[c.chave]);
+        if (t) lista.push({ rotulo: c.rotulo.replace(/ \(.*\)$/, ''), valor: t });
+    });
+    return lista;
+}
+
+/* Resumo curto para cartoes e listas. Ex: "i5-1135G7 2,4GHz · 8 GB · SSD 256GB · RTX 3050 4GB · 15,6"" */
+function resumoSpecs(p) {
+    const s = (p && p.specs) || {};
+    const partes = [];
+    const n = (v, suf) => (v || v === 0) && v !== '' ? String(v).replace('.', ',') + suf : '';
+    switch (p && p.categoria) {
+        case 'Notebooks':
+            partes.push([s.processador, n(s.velocidade, 'GHz')].filter(Boolean).join(' '));
+            if (p.ram) partes.push(p.ram + 'GB RAM');
+            if (s.armazenamentoGB || s.armazenamentoTipo) partes.push([s.armazenamentoTipo, n(s.armazenamentoGB, 'GB')].filter(Boolean).join(' '));
+            if (p.temPlacaVideo) partes.push([s.videoModelo || 'GPU dedicada', n(s.videoMemoria, 'GB')].filter(Boolean).join(' '));
+            partes.push(n(s.tela, '"'));
+            break;
+        case 'Tablets':
+        case 'Celulares':
+            partes.push(n(s.armazenamentoGB, 'GB'), n(s.ramGB, 'GB RAM'), n(s.tela, '"'), s.chip ? '4G/5G' : '', s.cor || '');
+            break;
+        case 'Monitores':
+        case 'TVs':
+            partes.push(n(s.tela, '"'), s.resolucao || '', s.smart ? 'Smart' : '');
+            break;
+        case 'Impressoras':
+            partes.push(s.tipoImpressao || '', s.colorida === true ? 'Colorida' : s.colorida === false ? 'Preto e branco' : '');
+            break;
+        case 'Projetores':
+            partes.push(n(s.lumens, ' lm'), s.resolucao || '');
+            break;
+        case 'Telas de Projeção':
+            partes.push(s.tamanho || '', s.tipoTela || '');
+            break;
+    }
+    return partes.filter(Boolean).join(' · ');
+}
+
+/* Texto com todas as especificacoes, para a busca. */
+function textoSpecs(p) {
+    return specsDe(p).map(x => x.valor).join(' ') + ' ' + resumoSpecs(p);
 }
 
 /* Campos normalizados gravados junto com os periodos, para manter compatibilidade. */

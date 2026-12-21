@@ -204,7 +204,7 @@ function montarSeletorEquip(container, opcoes) {
         const termo = normalizar(busca.value);
         let itens = dados.produtos;
         if (cat.value) itens = itens.filter(p => p.categoria === cat.value);
-        if (termo) itens = itens.filter(p => normalizar(p.nome + ' ' + p.serie + ' ' + labelCategoria(p)).includes(termo));
+        if (termo) itens = itens.filter(p => normalizar(p.nome + ' ' + p.serie + ' ' + labelCategoria(p) + ' ' + textoSpecs(p)).includes(termo));
         const comStatus = itens.map(p => ({ p, bloqueio: opcoes.bloqueio(p) }))
             .filter(x => !x.bloqueio || opcoes.mostrarBloqueados || opcoes.selecionado(x.p.id))
             .sort((a, b) => (a.bloqueio ? 1 : 0) - (b.bloqueio ? 1 : 0) || normalizar(a.p.nome).localeCompare(normalizar(b.p.nome)));
@@ -218,7 +218,7 @@ function montarSeletorEquip(container, opcoes) {
             return `
                 <button type="button" class="item-escolha${sel ? ' selecionado' : ''}${bloqueio && !sel ? ' bloqueado' : ''}" data-id="${esc(p.id)}"${bloqueio && !sel ? ' disabled' : ''}>
                     <span class="item-titulo">${sel ? '✓ ' : ''}${esc(p.nome)}</span>
-                    <span class="item-sub">${esc(labelCategoria(p))} · Série ${esc(p.serie)}${p.categoria === 'Notebooks' && p.temPlacaVideo ? ' · GPU' : ''}${bloqueio ? ` · <span class="texto-alerta">${esc(bloqueio)}</span>` : ''}</span>
+                    <span class="item-sub">${esc(labelCategoria(p))} · Série ${esc(p.serie)}${resumoSpecs(p) ? ' · ' + esc(resumoSpecs(p)) : p.categoria === 'Notebooks' && p.temPlacaVideo ? ' · GPU' : ''}${bloqueio ? ` · <span class="texto-alerta">${esc(bloqueio)}</span>` : ''}</span>
                 </button>`;
         }).join('');
     }

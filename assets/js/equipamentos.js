@@ -70,7 +70,7 @@ function renderEquipamentos() {
     if (filtrosEquip.categoria) itens = itens.filter(p => p.categoria === filtrosEquip.categoria);
     if (filtrosEquip.subcategoria) itens = itens.filter(p => p.subcategoria === filtrosEquip.subcategoria);
     if (filtrosEquip.gpu !== null) itens = itens.filter(p => !!p.temPlacaVideo === filtrosEquip.gpu);
-    if (termo) itens = itens.filter(p => normalizar([p.nome, p.serie, p.descricao, labelCategoria(p)].join(' ')).includes(termo));
+    if (termo) itens = itens.filter(p => normalizar([p.nome, p.serie, p.descricao, labelCategoria(p), textoSpecs(p)].join(' ')).includes(termo));
     itens = [...itens].sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
 
     if (!itens.length) {
@@ -92,7 +92,7 @@ function renderEquipamentos() {
                 </div>
                 <strong class="card-item-titulo">${esc(p.nome)}</strong>
                 <span class="card-item-sub">Série ${esc(p.serie)}</span>
-                ${p.categoria === 'Notebooks' ? `<span class="card-item-sub">${p.temPlacaVideo ? 'Com placa de vídeo' : 'Vídeo integrado'}</span>` : ''}
+                ${resumoSpecs(p) ? `<span class="card-item-sub">${esc(resumoSpecs(p))}</span>` : p.categoria === 'Notebooks' ? `<span class="card-item-sub">${p.temPlacaVideo ? 'Com placa de vídeo' : 'Vídeo integrado'}</span>` : ''}
                 ${p.manutencao ? `<span class="card-item-rodape texto-alerta">${esc(p.manutencao.motivo || 'Em manutenção')} · desde ${fmtDataCurta(p.manutencao.inicio)}</span>` : ''}
                 ${loc ? `<span class="card-item-rodape">${esc(nomeClienteDe(loc))} · até ${fmtDataCurta(fimAtual(loc))}</span>` : ''}
                 ${reserva ? `<span class="card-item-rodape texto-info">Reservado ${fmtDataCurta(reserva.inicio)} → ${fmtDataCurta(reserva.fim)} · ${esc(nomeClienteDe(reserva))}</span>` : ''}
@@ -129,8 +129,7 @@ function abrirDetalhesProduto(produtoId) {
                 </div>
                 <div class="info-grid">
                     ${linhaInfo('Número de série', esc(p.serie))}
-                    ${p.categoria === 'Notebooks' ? linhaInfo('RAM', p.ram ? esc(p.ram) + ' GB' : 'Não informado') : ''}
-                    ${p.categoria === 'Notebooks' ? linhaInfo('Placa de vídeo', p.temPlacaVideo ? 'Dedicada' : 'Integrada') : ''}
+                    ${specsDe(p).map(x => linhaInfo(x.rotulo, esc(x.valor))).join('')}
                 </div>
                 ${p.descricao ? `<p class="obs">${esc(p.descricao)}</p>` : ''}
 
@@ -188,24 +187,27 @@ function abrirFormProduto(produtoId) {
                         <select name="subcategoria" required></select>
                     </div>
                 </div>
+                <div class="form-grid">
+                    <div class="field">
+                        <label>Nome *</label>
+                        <input type="text" name="nome" required placeholder="Ex: Notebook Lenovo i5 8GB" value="${p ? esc(p.nome) : ''}">
+                    </div>
+                    <div class="field">
+                        <label>Número de série *</label>
+                        <input type="text" name="serie" required value="${p ? esc(p.serie) : ''}">
+                    </div>
+                </div>
                 <div class="form-grid" data-notebook hidden>
                     <div class="field">
                         <label>RAM (GB) *</label>
                         <input type="number" name="ram" min="1" step="1" placeholder="Ex: 8" value="${p && p.ram ? esc(p.ram) : ''}">
                     </div>
                     <div class="field">
-                        <label>&nbsp;</label>
-                        <label class="check"><input type="checkbox" name="temPlacaVideo"${p && p.temPlacaVideo ? ' checked' : ''}> Possui placa de vídeo dedicada</label>
+                        <label>Placa de vídeo</label>
+                        <label class="check"><input type="checkbox" name="temPlacaVideo"${p && p.temPlacaVideo ? ' checked' : ''}> Dedicada (ex: RTX, GTX, Radeon)</label>
                     </div>
                 </div>
-                <div class="field">
-                    <label>Nome *</label>
-                    <input type="text" name="nome" required placeholder="Ex: Notebook Lenovo i5 8GB" value="${p ? esc(p.nome) : ''}">
-                </div>
-                <div class="field">
-                    <label>Número de série *</label>
-                    <input type="text" name="serie" required value="${p ? esc(p.serie) : ''}">
-                </div>
+                <div data-specs></div>
                 <div class="field">
                     <label>Descrição</label>
                     <textarea name="descricao" rows="2">${p ? esc(p.descricao || '') : ''}</textarea>
@@ -219,6 +221,45 @@ function abrirFormProduto(produtoId) {
 
     const form = modal.corpo.querySelector('form');
     const blocoNotebook = form.querySelector('[data-notebook]');
+    const blocoSpecs = form.querySelector('[data-specs]');
+    /* Guarda o que ja foi digitado, para nao perder ao trocar de categoria */
+    const rascunho = { ...((p && p.specs) || {}) };
+
+    function lerSpecsDoForm() {
+        blocoSpecs.querySelectorAll('[data-spec]').forEach(el => {
+            rascunho[el.dataset.spec] = el.type === 'checkbox' ? el.checked : el.value;
+        });
+    }
+
+    function htmlCampoSpec(c) {
+        const v = rascunho[c.chave];
+        const extra = c.soComGpu ? ' data-so-gpu' : '';
+        if (c.tipo === 'sim') {
+            return `<div class="field"${extra}><label>&nbsp;</label><label class="check"><input type="checkbox" data-spec="${c.chave}"${v ? ' checked' : ''}> ${esc(c.rotulo)}</label></div>`;
+        }
+        let campo;
+        if (c.tipo === 'lista') {
+            campo = `<select data-spec="${c.chave}"><option value="">—</option>${opcoesSelect(c.opcoes, v || '')}</select>`;
+        } else {
+            campo = `<input type="${c.tipo === 'numero' ? 'number' : 'text'}" data-spec="${c.chave}"${c.tipo === 'numero' ? ` min="0" step="${c.passo || '1'}" inputmode="decimal"` : ''} placeholder="${esc(c.exemplo || '')}" value="${esc(v === undefined || v === null ? '' : v)}">`;
+        }
+        return `<div class="field${c.largo ? ' field-largo' : ''}"${extra}><label>${esc(c.rotulo)}</label>${campo}</div>`;
+    }
+
+    function renderSpecs() {
+        lerSpecsDoForm();
+        const cat = form.categoria.value;
+        if (!cat) { blocoSpecs.innerHTML = ''; return; }
+        blocoSpecs.innerHTML = `<h3 class="secao-titulo">Especificações <small class="muted">(opcional)</small></h3>
+            <div class="form-grid">${camposSpecDe(cat).map(htmlCampoSpec).join('')}</div>`;
+        atualizarGpu();
+    }
+
+    function atualizarGpu() {
+        const comGpu = form.temPlacaVideo.checked;
+        blocoSpecs.querySelectorAll('[data-so-gpu]').forEach(el => { el.hidden = !comGpu; });
+    }
+    form.temPlacaVideo.addEventListener('change', atualizarGpu);
 
     function atualizarSubcategorias(selecionada) {
         const cat = form.categoria.value;
@@ -226,6 +267,7 @@ function abrirFormProduto(produtoId) {
         form.subcategoria.innerHTML = '<option value="">Selecione...</option>' + opcoesSelect(subs, selecionada);
         if (subs.length === 1) form.subcategoria.value = subs[0];
         blocoNotebook.hidden = cat !== 'Notebooks';
+        renderSpecs();
     }
     form.categoria.addEventListener('change', () => atualizarSubcategorias());
     atualizarSubcategorias(p ? p.subcategoria : '');
@@ -243,6 +285,23 @@ function abrirFormProduto(produtoId) {
         const duplicado = dados.produtos.find(x => x.id !== (p && p.id) && normalizar(x.serie) === normalizar(serie));
         if (duplicado && !confirm(`Já existe um equipamento com a série "${serie}" (${duplicado.nome}). Salvar mesmo assim?`)) return;
 
+        /* So grava as especificacoes da categoria escolhida, ja limpas */
+        lerSpecsDoForm();
+        const specs = {};
+        camposSpecDe(categoria).forEach(c => {
+            let v = rascunho[c.chave];
+            if (c.soComGpu && !form.temPlacaVideo.checked) return;
+            if (c.tipo === 'sim') { if (v) specs[c.chave] = true; return; }
+            if (v === undefined || v === null || String(v).trim() === '') return;
+            if (c.tipo === 'numero') {
+                v = Number(String(v).replace(',', '.'));
+                if (!(v >= 0)) return;
+            } else {
+                v = String(v).trim();
+            }
+            specs[c.chave] = v;
+        });
+
         const id = p ? p.id : novoId();
         const produto = {
             ...(p || {}),
@@ -254,6 +313,7 @@ function abrirFormProduto(produtoId) {
             subcategoria: form.subcategoria.value,
             temPlacaVideo: categoria === 'Notebooks' ? form.temPlacaVideo.checked : null,
             ram: categoria === 'Notebooks' ? ram : null,
+            specs: Object.keys(specs).length ? specs : null,
             disponivel: p ? p.disponivel : true,
             locacaoId: p ? (p.locacaoId || null) : null
         };
