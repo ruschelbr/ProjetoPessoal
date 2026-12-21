@@ -1,5 +1,5 @@
 window.FIREBASE_CONFIG = {
-    apiKey: "AIzaSyD7c57FzA7FsUo0xISFSvzCyCyQxaNLBmA",
+    apiKey: "AIzaSyAFb-70OZMrk8XcdoUAyGuPjD6FPMlW42U",
     authDomain: "locacao-equipamentos.firebaseapp.com",
     databaseURL: "https://locacao-equipamentos-default-rtdb.firebaseio.com",
     projectId: "locacao-equipamentos",
