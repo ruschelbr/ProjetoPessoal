@@ -8,6 +8,6 @@ window.FIREBASE_CONFIG = {
     appId: "1:222522636818:web:4a98e9577b9847ab9276cb"
 };
 
-/* App Check (reCAPTCHA v3): chave do SITE, que e publica. Vazio = desligado.
-   Nunca coloque aqui a chave SECRETA do reCAPTCHA. */
+/* App Check (Fraud Defense / reCAPTCHA Enterprise): chave do SITE, que e publica.
+   Vazio = desligado. Nunca coloque aqui uma chave SECRETA. */
 window.APP_CHECK_SITE_KEY = '6Lc8B00uAAAAAD0I36czyWNaSRNh8Eqw-czYaGO6';

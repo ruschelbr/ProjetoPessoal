@@ -387,13 +387,13 @@ function camposResumo(periodos) {
 let db = null;
 let conectado = true;
 
-/* App Check: garante ao Firebase que os pedidos vem do site verdadeiro.
+/* App Check (Fraud Defense / reCAPTCHA Enterprise): garante ao Firebase que os pedidos vem do site verdadeiro.
    Precisa ser ligado em cada conexao (inclusive a usada para criar funcionarios). */
 function ativarAppCheck(app) {
     const chave = window.APP_CHECK_SITE_KEY;
     if (!chave || typeof firebase.appCheck !== 'function') return;
     try {
-        const provedor = new firebase.appCheck.ReCaptchaV3Provider(chave);
+        const provedor = new firebase.appCheck.ReCaptchaEnterpriseProvider(chave);
         (app ? firebase.appCheck(app) : firebase.appCheck()).activate(provedor, true);
     } catch (err) {
         console.warn('App Check nao ativado:', err.message);
