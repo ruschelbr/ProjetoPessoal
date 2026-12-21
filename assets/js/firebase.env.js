@@ -10,4 +10,4 @@ window.FIREBASE_CONFIG = {
 
 /* App Check (reCAPTCHA v3): chave do SITE, que e publica. Vazio = desligado.
    Nunca coloque aqui a chave SECRETA do reCAPTCHA. */
-window.APP_CHECK_SITE_KEY = '';
+window.APP_CHECK_SITE_KEY = '6Lc8B00uAAAAAD0I36czyWNaSRNh8Eqw-czYaGO6';
