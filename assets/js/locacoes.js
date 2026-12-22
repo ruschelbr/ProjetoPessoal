@@ -308,6 +308,7 @@ function novaLocacao(pre) {
                         <input type="text" name="enderecoEntrega" placeholder="Endereço onde o equipamento será entregue">
                     </div>
                 </div>
+                ${reserva ? '<div data-restantes></div>' : ''}
                 <p class="hint resumo-valor" data-resumo-valor></p>
 
                 <div data-pagamento-inicial></div>
@@ -334,6 +335,7 @@ function novaLocacao(pre) {
     const campoFim = form.fim;
     const resumoEl = form.querySelector('[data-resumo-valor]');
     const obterDias = () => diasEntre(campoInicio.value, campoFim.value);
+    let manterReserva = true;
 
     /* Motivo pelo qual um equipamento nao pode sair nestas datas (ou ''). */
     function bloqueio(p) {
@@ -383,7 +385,25 @@ function novaLocacao(pre) {
         return form.comEntrega.checked ? arred(form.taxaEntrega.value) : 0;
     }
 
+    /* Itens da reserva que nao estao indo nesta retirada */
+    function restantesDaReserva() {
+        const r = reserva ? reservaPorId(reserva.id) : null;
+        return r ? itensDe(r).filter(i => !itensCtl.tem(i.produtoId)) : [];
+    }
+    function mostrarRestantes() {
+        const el = form.querySelector('[data-restantes]');
+        if (!el) return;
+        const restantes = restantesDaReserva();
+        el.innerHTML = restantes.length ? `
+            <div class="entrega-box caixa-aviso">
+                <p><strong>Ficam para depois:</strong> ${esc(restantes.map(nomeItem).join(', '))}</p>
+                <label class="check"><input type="checkbox" name="manterReserva"${manterReserva ? ' checked' : ''}> Manter reservado para este cliente <small class="muted">(desmarque para liberar)</small></label>
+            </div>` : '';
+    }
+    form.addEventListener('change', e => { if (e.target.name === 'manterReserva') manterReserva = e.target.checked; });
+
     function atualizarResumo() {
+        mostrarRestantes();
         const dias = obterDias();
         if (dias <= 0) {
             resumoEl.innerHTML = '<span class="texto-perigo">A devolução precisa ser depois do início.</span>';
@@ -502,15 +522,27 @@ function novaLocacao(pre) {
         }
 
         const atualizacoes = { ['locacoes/' + id]: locacao };
+        let avisoRestantes = '';
         itens.forEach(it => {
             atualizacoes['produtos/' + it.produtoId + '/disponivel'] = false;
             atualizacoes['produtos/' + it.produtoId + '/locacaoId'] = id;
         });
         if (pre.reservaId) {
             const base = 'reservas/' + pre.reservaId + '/';
-            atualizacoes[base + 'status'] = 'convertida';
-            atualizacoes[base + 'locacaoId'] = id;
-            atualizacoes[base + 'convertidaEm'] = Date.now();
+            const restantes = restantesDaReserva();
+            if (restantes.length && manterReserva) {
+                /* A reserva continua ativa so com o que ficou. O sinal ja foi para a locacao. */
+                itensDe(reservaPorId(pre.reservaId)).forEach(i => {
+                    if (!restantes.some(x => x.chave === i.chave)) atualizacoes[base + 'itens/' + i.chave] = null;
+                });
+                atualizacoes[base + 'pagamentos'] = null;
+                atualizacoes[base + 'retiradas/' + id] = Date.now();
+            } else {
+                atualizacoes[base + 'status'] = 'convertida';
+                atualizacoes[base + 'locacaoId'] = id;
+                atualizacoes[base + 'convertidaEm'] = Date.now();
+            }
+            if (restantes.length) avisoRestantes = ` · ${manterReserva ? 'continuam reservados' : 'liberados da reserva'}: ` + restantes.map(nomeItem).join(', ');
         }
         adicionarEvento(atualizacoes, 'locacao', locacao, {
             data: periodo.inicio,
@@ -518,7 +550,7 @@ function novaLocacao(pre) {
             detalhe: `Preço 1: ${fmtData(periodo.inicio)} → ${fmtData(periodo.fim)} · ` +
                 itens.map(i => `${i.nome} (${dinheiro(i.valor)})`).join(', ') +
                 (taxa > 0 ? ` · entrega ${dinheiro(taxa)}${locacao.taxaEntrega.endereco ? ' em ' + locacao.taxaEntrega.endereco : ''}` : '') +
-                (pre.reservaId ? ' · retirada da reserva' : '')
+                (pre.reservaId ? ' · retirada da reserva' + avisoRestantes : '')
         });
         toArray(locacao.pagamentos).filter(pag => !pre.reservaId || !(reservaPorId(pre.reservaId).pagamentos || {})[pag.id]).forEach(pag => {
             adicionarEvento(atualizacoes, 'pagamento', locacao, {
@@ -627,6 +659,13 @@ function htmlItensLocacao(loc) {
     }).join('') + '</div>';
 }
 
+/* Condicao na devolucao de uma locacao com um item so (com varios, aparece na lista de itens). */
+function condicaoUnica(dev) {
+    const cond = Object.values(dev.condicoes || {})[0];
+    if (!cond) return '';
+    return badge(cond, cond === 'Danificado' ? 'perigo' : cond === 'Pequenos danos' ? 'alerta' : 'ok') + ' ';
+}
+
 function htmlDevolucoes(loc) {
     const devs = devolucoesDe(loc);
     if (!devs.length) return '';
@@ -644,7 +683,7 @@ function htmlDevolucoes(loc) {
                     <strong>${fmtData(d.data)}</strong>
                     ${d === ultima && ehAdmin() ? `<button class="btn btn-ghost btn-sm" onclick="desfazerDevolucao('${esc(loc.id)}','${esc(d.id)}')">Desfazer</button>` : ''}
                 </div>
-                <div class="muted">${itens.length > 1 ? esc(nomes.join(', ')) + ' · ' : ''}Recebido por ${esc(d.recebidoPor || '—')}${d.observacao ? ' · ' + esc(d.observacao) : ''}</div>
+                <div class="muted">${itens.length > 1 ? esc(nomes.join(', ')) + ' · ' : condicaoUnica(d)}Recebido por ${esc(d.recebidoPor || '—')}${d.observacao ? ' · ' + esc(d.observacao) : ''}</div>
             </div>`;
     }).join('');
 }
@@ -730,6 +769,8 @@ function acoesLocacaoHtml(loc) {
         if (typeof abrirPagamento === 'function') html += `<button class="btn" onclick="abrirPagamento('${id}')">Registrar pagamento</button>`;
         const ativos = itensAtivosDe(loc).length;
         html += `<button class="btn btn-primary" onclick="abrirDevolucao('${id}')">${itensDe(loc).length > 1 && ativos > 0 ? 'Devolver itens' : 'Devolver'}</button>`;
+    } else if (saldoDe(loc) < 0) {
+        html += `<button class="btn btn-primary" onclick="abrirEstorno('locacoes','${id}')">Devolver ${dinheiro(-saldoDe(loc))} ao cliente</button>`;
     } else if (typeof abrirPagamento === 'function' && saldoDe(loc) > 0) {
         html += `<button class="btn btn-primary" onclick="abrirPagamento('${id}')">Registrar pagamento</button>`;
     }
@@ -770,7 +811,7 @@ function abrirDevolucao(locacaoId) {
                 <div class="form-grid">
                     <div class="field">
                         <label>Data da devolução *</label>
-                        <input type="date" name="data" value="${hojeISO()}" required>
+                        <input type="date" name="data" value="${hojeISO()}" max="${hojeISO()}" required>
                     </div>
                     <div class="field">
                         <label>Recebido por *</label>
@@ -868,6 +909,7 @@ function abrirDevolucao(locacaoId) {
         if (!chaves.length) return toast('Marque pelo menos um item para devolver.', 'erro');
         if (chaves.some(c => !ativosAgora.includes(c))) return toast('Algum item já foi devolvido. Feche e abra de novo.', 'erro');
         if (!form.data.value) return toast('Informe a data da devolução.', 'erro');
+        if (form.data.value > hojeISO()) return toast('A data da devolução não pode ser no futuro.', 'erro');
         if (diasEntre(inicioDe(atual), form.data.value) < 0) return toast('A devolução não pode ser antes do início da locação.', 'erro');
 
         const ajuste = ajusteCtl ? ajusteCtl.valor() : 0;

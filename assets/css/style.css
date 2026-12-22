@@ -643,3 +643,7 @@ textarea { resize: vertical; min-height: 60px; }
     .stat { padding: 12px 14px; }
     .resumo-fin { grid-template-columns: 1fr; }
 }
+
+/* Itens da reserva que ficam para outra retirada */
+.caixa-aviso { border-left: 3px solid var(--alerta); padding-bottom: 12px; }
+.caixa-aviso p { margin: 0 0 8px; }

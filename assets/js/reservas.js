@@ -105,7 +105,7 @@ function renderReservas() {
                             <td data-label="Equipamentos"><strong>${esc(nomeProdutoDe(r))}</strong></td>
                             <td data-label="Cliente">${esc(nomeClienteDe(r))}</td>
                             <td data-label="Período">${fmtDataCurta(r.inicio)} → ${fmtDataCurta(r.fim)}</td>
-                            <td data-label="Valor" class="num">${valor > 0 ? dinheiro(valor) : '—'}${totalPago(r) > 0 ? `<small class="muted bloco">sinal ${dinheiro(totalPago(r))}</small>` : ''}</td>
+                            <td data-label="Valor" class="num">${valor > 0 ? dinheiro(valor) : '—'}${totalPago(r) > 0 ? `<small class="${r.status === 'cancelada' && !r.sinalRetido ? 'texto-alerta' : 'muted'} bloco">sinal ${dinheiro(totalPago(r))}${r.status === 'cancelada' && !r.sinalRetido ? ' a devolver' : ''}</small>` : ''}</td>
                             <td data-label="Situação">${badge(sit.texto, sit.classe)}</td>
                             <td class="acoes-celula" onclick="event.stopPropagation()">
                                 ${r.status === 'ativa' ? `<button class="btn btn-sm btn-primary" onclick="confirmarRetirada('${id}')">Retirar</button>` : ''}
@@ -399,7 +399,13 @@ function abrirDetalhesReserva(reservaId) {
                 ${r.observacoes ? `<h3 class="secao-titulo">Observações</h3><p class="obs">${esc(r.observacoes)}</p>` : ''}
                 ${r.status === 'cancelada' ? `<p class="hint">Cancelada${r.motivoCancelamento ? ': ' + esc(r.motivoCancelamento) : ''}${r.canceladaPor ? ' · por ' + esc(r.canceladaPor) : ''}</p>` : ''}
 
+                ${r.status === 'cancelada' && totalPago(r) > 0 ? (r.sinalRetido
+                    ? `<p class="hint">Sinal de ${dinheiro(totalPago(r))} ficou com a empresa.</p>`
+                    : `<p class="hint texto-alerta">Falta devolver ${dinheiro(totalPago(r))} de sinal ao cliente.</p>`) : ''}
+
                 <div class="form-actions">
+                    ${r.status === 'cancelada' && totalPago(r) > 0 ? `<button class="btn" onclick="abrirEstorno('reservas','${id}')">Registrar sinal devolvido</button>` : ''}
+                    ${r.status === 'cancelada' && totalPago(r) > 0 && !r.sinalRetido ? `<button class="btn btn-ghost" onclick="reterSinal('${id}')">Ficou com a empresa</button>` : ''}
                     ${r.status === 'ativa' ? `
                         <button class="btn btn-danger-ghost" onclick="cancelarReserva('${id}')">Cancelar reserva</button>
                         <button class="btn" onclick="abrirFormReserva('${id}')">Editar</button>
@@ -422,7 +428,7 @@ function confirmarRetirada(reservaId) {
             return nomeItem(i) + (loc ? ` (locado até ${fmtData(fimAtual(loc))})` : p && p.manutencao ? ' (em manutenção)' : ' (indisponível)');
         });
         if (presos.length === itensDe(r).length) return toast('Ainda indisponível: ' + nomes.join(', ') + '. Registre a devolução antes.', 'erro');
-        if (!confirm(`Estes itens ainda não estão livres:\n${nomes.join('\n')}\n\nContinuar a retirada só com os outros itens?`)) return;
+        if (!confirm(`Estes itens ainda não estão livres:\n${nomes.join('\n')}\n\nContinuar a retirada só com os outros? Você escolhe na próxima tela se estes continuam reservados.`)) return;
     }
     const hoje = hojeISO();
     fecharTodosModais();
@@ -436,31 +442,81 @@ function confirmarRetirada(reservaId) {
     });
 }
 
-async function cancelarReserva(reservaId) {
+function cancelarReserva(reservaId) {
     const r = reservaPorId(reservaId);
     if (!r || r.status !== 'ativa') return;
     const sinal = totalPago(r);
-    const motivo = prompt(`Cancelar a reserva de ${nomeClienteDe(r)} (${fmtData(r.inicio)})?` +
-        (sinal > 0 ? `\n\nAtenção: foi recebido sinal de ${dinheiro(sinal)}. Ele continua registrado; combine a devolução com o cliente se for o caso.` : '') +
-        '\n\nMotivo (opcional):', '');
-    if (motivo === null) return;
-
-    const base = 'reservas/' + reservaId + '/';
-    const atualizacoes = {
-        [base + 'status']: 'cancelada',
-        [base + 'canceladaEm']: Date.now(),
-        [base + 'canceladaPor']: operadorAtual(),
-        [base + 'motivoCancelamento']: motivo.trim()
-    };
-    adicionarEvento(atualizacoes, 'reserva_cancelada', r, {
-        reservaId,
-        detalhe: `${fmtData(r.inicio)} → ${fmtData(r.fim)}${motivo.trim() ? ' · ' + motivo.trim() : ''}${sinal > 0 ? ' · sinal de ' + dinheiro(sinal) + ' recebido' : ''}`
+    const modal = abrirModal({
+        titulo: 'Cancelar reserva',
+        tamanho: 'sm',
+        corpo: `
+            <form class="form" novalidate>
+                <p><strong>${esc(nomeClienteDe(r))}</strong> <span class="muted">· ${fmtData(r.inicio)} → ${fmtData(r.fim)}</span></p>
+                <div class="field">
+                    <label>Motivo</label>
+                    <input type="text" name="motivo" placeholder="Opcional">
+                </div>
+                ${sinal > 0 ? `
+                <div class="field">
+                    <label>Sinal recebido: ${dinheiro(sinal)} *</label>
+                    <select name="destinoSinal">
+                        <option value="">O que foi feito com o sinal?</option>
+                        <option value="devolvido">Já devolvi ao cliente</option>
+                        <option value="devolver">Ainda vou devolver</option>
+                        <option value="retido">Fica com a empresa</option>
+                    </select>
+                </div>
+                <div class="field" data-forma-sinal hidden>
+                    <label>Como foi devolvido</label>
+                    <select name="formaSinal">${opcoesSelect(FORMAS_PAGAMENTO, 'Pix')}</select>
+                </div>` : ''}
+                <div class="form-actions">
+                    <button type="button" class="btn btn-ghost" data-fechar>Voltar</button>
+                    <button type="submit" class="btn btn-primary">Confirmar cancelamento</button>
+                </div>
+            </form>`
     });
+    const form = modal.corpo.querySelector('form');
+    if (form.destinoSinal) form.destinoSinal.addEventListener('change', () => {
+        form.querySelector('[data-forma-sinal]').hidden = form.destinoSinal.value !== 'devolvido';
+    });
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const atual = reservaPorId(reservaId);
+        if (!atual || atual.status !== 'ativa') return toast('Esta reserva não está mais ativa.', 'erro');
+        const destino = form.destinoSinal ? form.destinoSinal.value : '';
+        if (form.destinoSinal && !destino) return toast('Diga o que foi feito com o sinal.', 'erro');
+        const motivo = form.motivo.value.trim();
+        const base = 'reservas/' + reservaId + '/';
+        const atualizacoes = {
+            [base + 'status']: 'cancelada',
+            [base + 'canceladaEm']: Date.now(),
+            [base + 'canceladaPor']: operadorAtual(),
+            [base + 'motivoCancelamento']: motivo,
+            [base + 'sinalRetido']: destino === 'retido' ? true : null
+        };
+        const textoSinal = { devolvido: 'devolvido ao cliente', devolver: 'a devolver', retido: 'ficou com a empresa' }[destino];
+        adicionarEvento(atualizacoes, 'reserva_cancelada', atual, {
+            reservaId,
+            detalhe: `${fmtData(atual.inicio)} → ${fmtData(atual.fim)}${motivo ? ' · ' + motivo : ''}${textoSinal ? ` · sinal de ${dinheiro(totalPago(atual))} ${textoSinal}` : ''}`
+        });
+        if (destino === 'devolvido') {
+            adicionarEstorno(atualizacoes, 'reservas', atual, {
+                valor: totalPago(atual), data: hojeISO(), forma: form.formaSinal.value, observacao: 'Sinal de reserva cancelada'
+            });
+        }
+        const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes), 'Reserva cancelada.');
+        if (ok) modal.fechar();
+    });
+}
+
+async function reterSinal(reservaId) {
+    if (!confirm('Confirmar que o sinal ficou com a empresa e não será devolvido?')) return;
     try {
-        await gravar(atualizacoes);
-        toast('Reserva cancelada.', 'ok');
+        await gravar({ ['reservas/' + reservaId + '/sinalRetido']: true });
+        toast('Registrado.', 'ok');
     } catch (err) {
-        toast('Erro ao cancelar: ' + err.message, 'erro');
+        toast('Erro ao salvar: ' + err.message, 'erro');
     }
 }
 

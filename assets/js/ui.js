@@ -60,11 +60,24 @@ function abrirModal(opcoes) {
 
     if (opcoes.corpo !== undefined) modal.corpo.innerHTML = opcoes.corpo;
 
-    overlay.querySelector('[data-fechar]').addEventListener('click', () => modal.fechar());
+    /* Fechar sem querer (clique fora, Esc ou X) pergunta antes se algo foi digitado */
+    let alterado = false;
+    const marcarAlterado = e => {
+        if (e.isTrusted && e.target.closest('form') && !e.target.matches('[data-busca], [data-cat]')) alterado = true;
+    };
+    modal.corpo.addEventListener('input', marcarAlterado);
+    modal.corpo.addEventListener('change', marcarAlterado);
+    modal.corpo.addEventListener('click', e => { if (e.target.closest('.item-escolha')) alterado = true; });
+    modal.tentarFechar = () => {
+        if (alterado && !confirm('Fechar sem salvar? O que você preencheu será perdido.')) return;
+        modal.fechar();
+    };
+
+    overlay.querySelector('[data-fechar]').addEventListener('click', () => modal.tentarFechar());
     let cliqueComecouFora = false;
     overlay.addEventListener('mousedown', e => { cliqueComecouFora = e.target === overlay; });
     overlay.addEventListener('click', e => {
-        if (e.target === overlay && cliqueComecouFora) modal.fechar();
+        if (e.target === overlay && cliqueComecouFora) modal.tentarFechar();
     });
     modal.corpo.addEventListener('click', e => {
         if (e.target.closest('[data-fechar]')) modal.fechar();
@@ -95,7 +108,7 @@ function atualizarModaisAbertos() {
 
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && pilhaModais.length) {
-        pilhaModais[pilhaModais.length - 1].fechar();
+        pilhaModais[pilhaModais.length - 1].tentarFechar();
     }
 });
 

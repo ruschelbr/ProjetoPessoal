@@ -31,7 +31,7 @@ function renderPagamentos() {
     statsEl.innerHTML =
         cartaoStat('A receber', dinheiro(aReceber), `${emAberto.length} ${plural(emAberto.length, 'locação', 'locações')} em aberto`, aReceber > 0 ? 'alerta' : '') +
         cartaoStat('Atrasado', dinheiro(vencidoNaoPago), 'vencidas ou já devolvidas', vencidoNaoPago > 0 ? 'perigo' : '') +
-        cartaoStat('Recebido no mês', dinheiro(recebidoMes), `${recebimentosMes.length} ${plural(recebimentosMes.length, 'pagamento')}`, 'ok');
+        cartaoStat('Recebido no mês', dinheiro(recebidoMes), textoQtdRecebimentos(recebimentosMes), 'ok');
 
     const contar = { aberto: emAberto.length, quitadas: todas.length - emAberto.length, todas: todas.length };
     chipsEl.innerHTML = [['aberto', 'Em aberto'], ['quitadas', 'Quitadas'], ['todas', 'Todas'], ['recebimentos', 'Recebimentos']]
@@ -109,6 +109,12 @@ function listaRecebimentos(mes) {
     return lista.sort((a, b) => String(b.pag.data).localeCompare(String(a.pag.data)) || (b.pag.criadoEm || 0) - (a.pag.criadoEm || 0));
 }
 
+function textoQtdRecebimentos(lista) {
+    const devolvidos = lista.filter(r => ehEstorno(r.pag)).length;
+    const n = lista.length - devolvidos;
+    return `${n} ${plural(n, 'pagamento')}` + (devolvidos ? ` − ${devolvidos} ${plural(devolvidos, 'devolvido')}` : '');
+}
+
 function tabelaRecebimentos(lista) {
     if (!lista.length) return vazio('Nenhum pagamento recebido neste mês.');
     const total = arred(lista.reduce((s, r) => s + r.pag.valor, 0));
@@ -133,9 +139,9 @@ function tabelaRecebimentos(lista) {
             <tr class="clicavel" onclick="${reserva ? 'abrirDetalhesReserva' : 'abrirDetalhesLocacao'}('${esc(loc.id)}')">
                 <td data-label="Data">${fmtData(pag.data)}</td>
                 <td data-label="Cliente"><strong>${esc(nomeClienteDe(loc))}</strong></td>
-                <td data-label="Equipamento"><span>${esc(nomeProdutoDe(loc))}${reserva ? ' <small class="muted">· sinal de reserva</small>' : ''}</span></td>
-                <td data-label="Forma"><span>${esc(pag.forma || '—')}${pag.observacao ? `<small class="muted bloco">${esc(pag.observacao)}</small>` : ''}</span></td>
-                <td data-label="Valor" class="num texto-ok">${dinheiro(pag.valor)}</td>
+                <td data-label="Equipamento"><span>${esc(nomeProdutoDe(loc))}${reserva ? ' <small class="muted">· reserva</small>' : ''}</span></td>
+                <td data-label="Forma"><span>${ehEstorno(pag) ? 'Devolvido ao cliente · ' : ''}${esc(pag.forma || '—')}${pag.observacao ? `<small class="muted bloco">${esc(pag.observacao)}</small>` : ''}</span></td>
+                <td data-label="Valor" class="num ${ehEstorno(pag) ? 'texto-perigo' : 'texto-ok'}">${dinheiro(pag.valor)}</td>
             </tr>`;
     });
     return html + '</tbody></table></div>';
@@ -151,8 +157,8 @@ function htmlListaPagamentos(loc, permitirExcluir) {
     return '<div class="periodos lista-pag">' + lista.map(p => `
         <div class="pag-item">
             <span>${fmtData(p.data)}</span>
-            <span class="pag-forma">${esc(p.forma || '—')}${p.recebidoPor ? ` <small class="muted">· recebido por ${esc(p.recebidoPor)}</small>` : ''}${p.observacao ? ` <small class="muted">· ${esc(p.observacao)}</small>` : ''}</span>
-            <strong class="texto-ok periodo-valor">${dinheiro(p.valor)}</strong>
+            <span class="pag-forma">${ehEstorno(p) ? 'Devolvido ao cliente · ' : ''}${esc(p.forma || '—')}${p.recebidoPor ? ` <small class="muted">· ${ehEstorno(p) ? 'devolvido' : 'recebido'} por ${esc(p.recebidoPor)}</small>` : ''}${p.observacao ? ` <small class="muted">· ${esc(p.observacao)}</small>` : ''}</span>
+            <strong class="${ehEstorno(p) ? 'texto-perigo' : 'texto-ok'} periodo-valor">${dinheiro(p.valor)}</strong>
             ${permitirExcluir && ehAdmin() ? `<button type="button" class="icon-btn" title="Excluir pagamento" onclick="excluirPagamento('${esc(loc.id)}','${esc(p.id)}')">&times;</button>` : '<span></span>'}
         </div>`).join('') + '</div>';
 }
@@ -188,7 +194,7 @@ function abrirPagamento(locacaoId) {
                     </div>
                     <div class="field">
                         <label>Data *</label>
-                        <input type="date" name="data" value="${hojeISO()}">
+                        <input type="date" name="data" value="${hojeISO()}" max="${hojeISO()}">
                     </div>
                 </div>
                 <div class="form-grid">
@@ -230,6 +236,7 @@ function abrirPagamento(locacaoId) {
         const valor = arred(form.valor.value);
         if (!(valor > 0)) return toast('Informe o valor recebido.', 'erro');
         if (!form.data.value) return toast('Informe a data do pagamento.', 'erro');
+        if (form.data.value > hojeISO()) return toast('A data do pagamento não pode ser no futuro.', 'erro');
         const recebidoPor = form.recebidoPor.value.trim();
         if (!recebidoPor) return toast('Informe quem recebeu o pagamento.', 'erro');
         const saldo = saldoDe(atual);
@@ -259,17 +266,98 @@ function abrirPagamento(locacaoId) {
     });
 }
 
+/* =========================================================
+   Dinheiro devolvido ao cliente (estorno)
+   Fica junto dos pagamentos, com valor negativo: os totais se corrigem sozinhos.
+   area: 'locacoes' (credito) ou 'reservas' (sinal de reserva cancelada)
+   ========================================================= */
+
+function adicionarEstorno(atualizacoes, area, registro, dadosEstorno) {
+    const id = novoId();
+    const valor = arred(dadosEstorno.valor);
+    atualizacoes[area + '/' + registro.id + '/pagamentos/' + id] = {
+        id,
+        valor: -valor,
+        data: dadosEstorno.data,
+        forma: dadosEstorno.forma,
+        observacao: dadosEstorno.observacao || '',
+        recebidoPor: operadorAtual(),
+        criadoEm: Date.now()
+    };
+    adicionarEvento(atualizacoes, 'estorno', registro, {
+        ...(area === 'reservas' ? { reservaId: registro.id } : {}),
+        data: dadosEstorno.data, valor, forma: dadosEstorno.forma,
+        pagamentoId: id, detalhe: dadosEstorno.observacao
+    });
+}
+
+function abrirEstorno(area, id) {
+    const buscar = () => area === 'reservas' ? reservaPorId(id) : locacaoPorId(id);
+    const maximoDe = r => area === 'reservas' ? totalPago(r) : arred(Math.max(0, -saldoDe(r)));
+    const reg = buscar();
+    if (!reg) return;
+    if (!(maximoDe(reg) > 0)) return toast('Não há valor para devolver.', 'alerta');
+    const modal = abrirModal({
+        titulo: 'Devolver dinheiro ao cliente',
+        tamanho: 'sm',
+        corpo: `
+            <form class="form" novalidate>
+                <p><strong>${esc(nomeClienteDe(reg))}</strong> <span class="muted">· ${esc(nomeProdutoDe(reg))}</span></p>
+                <p class="hint">Registre aqui o que você já devolveu. O valor sai do total recebido.</p>
+                <div class="form-grid">
+                    <div class="field">
+                        <label>Valor devolvido (R$) *</label>
+                        <input type="number" name="valor" step="0.01" min="0" inputmode="decimal" value="${maximoDe(reg).toFixed(2)}" autofocus>
+                    </div>
+                    <div class="field">
+                        <label>Data *</label>
+                        <input type="date" name="data" value="${hojeISO()}" max="${hojeISO()}">
+                    </div>
+                </div>
+                <div class="field">
+                    <label>Como foi devolvido</label>
+                    <select name="forma">${opcoesSelect(FORMAS_PAGAMENTO, 'Pix')}</select>
+                </div>
+                <div class="field">
+                    <label>Observação</label>
+                    <input type="text" name="observacao" placeholder="Opcional">
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-ghost" data-fechar>Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Registrar</button>
+                </div>
+            </form>`
+    });
+    const form = modal.corpo.querySelector('form');
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const atual = buscar();
+        if (!atual) return;
+        const valor = arred(form.valor.value);
+        if (!(valor > 0)) return toast('Informe o valor devolvido.', 'erro');
+        if (valor > maximoDe(atual)) return toast(`O máximo a devolver é ${dinheiro(maximoDe(atual))}.`, 'erro');
+        if (!form.data.value) return toast('Informe a data.', 'erro');
+        if (form.data.value > hojeISO()) return toast('A data não pode ser no futuro.', 'erro');
+        const atualizacoes = {};
+        adicionarEstorno(atualizacoes, area, atual, {
+            valor, data: form.data.value, forma: form.forma.value, observacao: form.observacao.value.trim()
+        });
+        const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes), 'Devolução de dinheiro registrada.');
+        if (ok) modal.fechar();
+    });
+}
+
 async function excluirPagamento(locacaoId, pagamentoId) {
     if (!exigirAdmin('excluir pagamentos')) return;
     const loc = locacaoPorId(locacaoId);
     const pag = loc ? pagamentosDe(loc).find(p => p.id === pagamentoId) : null;
     if (!pag) return;
-    const motivo = prompt(`Excluir o pagamento de ${dinheiro(pag.valor)} em ${fmtData(pag.data)} (${pag.forma})?\n\nA exclusão fica registrada no histórico. Informe o motivo:`, '');
+    const motivo = prompt(`Excluir ${ehEstorno(pag) ? 'o registro de dinheiro devolvido' : 'o pagamento'} de ${dinheiro(Math.abs(pag.valor))} em ${fmtData(pag.data)} (${pag.forma})?\n\nA exclusão fica registrada no histórico. Informe o motivo:`, '');
     if (motivo === null) return;
     const atualizacoes = { ['locacoes/' + locacaoId + '/pagamentos/' + pagamentoId]: null };
     adicionarEvento(atualizacoes, 'pagamento_excluido', loc, {
         valor: arred(pag.valor), forma: pag.forma, pagamentoId,
-        detalhe: `Pagamento de ${fmtData(pag.data)}${pag.recebidoPor ? ' recebido por ' + pag.recebidoPor : ''}${motivo.trim() ? ' · Motivo: ' + motivo.trim() : ''}`
+        detalhe: `${ehEstorno(pag) ? 'Dinheiro devolvido ao cliente' : 'Pagamento'} de ${fmtData(pag.data)}${pag.recebidoPor ? ' recebido por ' + pag.recebidoPor : ''}${motivo.trim() ? ' · Motivo: ' + motivo.trim() : ''}`
     });
     try {
         await gravar(atualizacoes);

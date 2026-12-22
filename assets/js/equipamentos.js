@@ -302,9 +302,9 @@ function abrirFormProduto(produtoId) {
             specs[c.chave] = v;
         });
 
+        if (p && !produtoPorId(p.id)) return toast('Este equipamento foi excluído enquanto você editava.', 'erro');
         const id = p ? p.id : novoId();
-        const produto = {
-            ...(p || {}),
+        const campos = {
             id,
             nome,
             serie,
@@ -313,13 +313,16 @@ function abrirFormProduto(produtoId) {
             subcategoria: form.subcategoria.value,
             temPlacaVideo: categoria === 'Notebooks' ? form.temPlacaVideo.checked : null,
             ram: categoria === 'Notebooks' ? ram : null,
-            specs: Object.keys(specs).length ? specs : null,
-            disponivel: p ? p.disponivel : true,
-            locacaoId: p ? (p.locacaoId || null) : null
+            specs: Object.keys(specs).length ? specs : null
         };
+        /* Ao editar, grava so os campos do formulario: se o equipamento foi locado ou
+           enviado para manutencao enquanto a janela estava aberta, isso nao e perdido. */
+        const atualizacoes = p
+            ? prefixar('produtos/' + id + '/', campos)
+            : { ['produtos/' + id]: { ...campos, disponivel: true, locacaoId: null } };
 
         const ok = await salvarComBotao(form.querySelector('[type=submit]'),
-            () => gravar({ ['produtos/' + id]: produto }), p ? 'Equipamento atualizado!' : 'Equipamento cadastrado!');
+            () => gravar(atualizacoes), p ? 'Equipamento atualizado!' : 'Equipamento cadastrado!');
         if (ok) modal.fechar();
     });
 }

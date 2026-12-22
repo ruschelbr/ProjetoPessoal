@@ -302,6 +302,11 @@ function pagamentosDe(loc) {
         String(a.data || '').localeCompare(String(b.data || '')) || (a.criadoEm || 0) - (b.criadoEm || 0));
 }
 
+/* Dinheiro devolvido ao cliente fica nos pagamentos com valor negativo. */
+function ehEstorno(pag) {
+    return Number(pag.valor) < 0;
+}
+
 function totalPago(loc) {
     return arred(pagamentosDe(loc).reduce((s, p) => s + (Number(p.valor) || 0), 0));
 }
@@ -649,6 +654,7 @@ const TIPOS_EVENTO = {
     renovacao: { texto: 'Renovação', classe: 'info' },
     renovacao_removida: { texto: 'Renovação removida', classe: 'neutro' },
     pagamento: { texto: 'Pagamento', classe: 'ok' },
+    estorno: { texto: 'Dinheiro devolvido', classe: 'alerta' },
     pagamento_excluido: { texto: 'Pagamento excluído', classe: 'perigo' },
     devolucao: { texto: 'Devolução', classe: 'alerta' },
     devolucao_desfeita: { texto: 'Devolução desfeita', classe: 'neutro' },

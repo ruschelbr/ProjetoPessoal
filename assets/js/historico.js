@@ -5,7 +5,7 @@
 
 const GRUPOS_HISTORICO = [
     ['todos', 'Tudo', null],
-    ['pagamento', 'Pagamentos', ['pagamento']],
+    ['pagamento', 'Pagamentos', ['pagamento', 'estorno']],
     ['devolucao', 'Devoluções', ['devolucao']],
     ['locacao', 'Locações', ['locacao', 'taxa_entrega']],
     ['renovacao', 'Renovações', ['renovacao']],
@@ -67,9 +67,11 @@ function renderHistorico() {
 
     /* Resumo do que esta filtrado */
     const pagamentos = itens.filter(e => e.tipo === 'pagamento');
+    const estornado = arred(itens.filter(e => e.tipo === 'estorno').reduce((s, e) => s + (Number(e.valor) || 0), 0));
     const devolucoes = itens.filter(e => e.tipo === 'devolucao');
     const partes = [`${itens.length} ${plural(itens.length, 'registro')}`];
     if (pagamentos.length) partes.push(`${pagamentos.length} ${plural(pagamentos.length, 'pagamento')} · <strong class="texto-ok">${dinheiro(pagamentos.reduce((s, e) => s + (Number(e.valor) || 0), 0))}</strong> recebidos`);
+    if (estornado) partes.push(`<strong class="texto-perigo">${dinheiro(estornado)}</strong> devolvidos a clientes`);
     if (devolucoes.length) partes.push(`${devolucoes.length} ${plural(devolucoes.length, 'devolução', 'devoluções')}`);
     resumoEl.innerHTML = partes.join(' · ');
 
@@ -106,7 +108,7 @@ function renderHistorico() {
                 <td data-label="Evento">${badge(tipo.texto, tipo.classe)}</td>
                 <td data-label="Equipamento"><span><strong>${esc(e.produtoNome || '—')}</strong><small class="muted bloco">${esc(e.clienteNome || '')}</small></span></td>
                 <td data-label="Detalhes" class="log-detalhe">${detalhes || '<span class="muted">—</span>'}</td>
-                <td data-label="Valor" class="num">${e.valor !== undefined ? `<span class="${e.tipo === 'pagamento' ? 'texto-ok' : negativo ? 'texto-perigo riscado' : ''}">${dinheiro(e.valor)}</span>` : '—'}</td>
+                <td data-label="Valor" class="num">${e.valor !== undefined ? `<span class="${e.tipo === 'pagamento' ? 'texto-ok' : negativo ? 'texto-perigo riscado' : e.tipo === 'estorno' ? 'texto-perigo' : ''}">${e.tipo === 'estorno' ? '− ' : ''}${dinheiro(e.valor)}</span>` : '—'}</td>
                 <td data-label="Quem"><span>${quem}</span></td>
             </tr>`;
     });

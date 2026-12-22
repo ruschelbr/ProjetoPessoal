@@ -95,6 +95,7 @@ function abrirEnviarManutencao(produtoId) {
         const atual = produtoPorId(produtoId);
         if (!atual || emManutencao(atual)) return toast('Este equipamento já está em manutenção.', 'erro');
         if (locacaoAtivaDoProduto(produtoId)) return toast('O equipamento está locado.', 'erro');
+        if (form.data.value > hojeISO()) return toast('A data não pode ser no futuro.', 'erro');
         const atualizacoes = camposEntrarManutencao({}, atual, motivo, { data: form.data.value || hojeISO() });
         const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar(atualizacoes), 'Equipamento em manutenção.');
         if (ok) modal.fechar();
@@ -138,6 +139,7 @@ function abrirFinalizarManutencao(produtoId) {
         const atual = produtoPorId(produtoId);
         if (!atual || !emManutencao(atual)) return toast('A manutenção já foi finalizada.', 'erro');
         const data = form.data.value || hojeISO();
+        if (data > hojeISO()) return toast('A data não pode ser no futuro.', 'erro');
         if (String(data) < String(atual.manutencao.inicio)) return toast('A data não pode ser antes do início da manutenção.', 'erro');
         const custo = form.custo.value === '' ? 0 : arred(form.custo.value);
         if (form.custo.value !== '' && !(custo >= 0)) return toast('Custo inválido.', 'erro');
