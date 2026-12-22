@@ -610,8 +610,11 @@ function gravar(atualizacoes) {
         /* Se a falha foi so por causa do log, salva o resto sem ele */
         const semEventos = semLog(atualizacoes);
         if (erroDePermissao(err) && Object.keys(semEventos).length < Object.keys(atualizacoes).length) {
-            logBloqueado = true;
-            return gravarDireto(semEventos);
+            /* So desliga o historico se era ele mesmo o problema */
+            return gravarDireto(semEventos).then(r => {
+                logBloqueado = true;
+                return r;
+            });
         }
         throw err;
     });

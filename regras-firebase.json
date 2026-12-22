@@ -8,8 +8,9 @@
       }
     },
     "meta": {
-      ".read": true,
+      ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
       "adminCriado": {
+        ".read": true,
         ".write": "auth != null && data.val() !== true && newData.val() === true"
       },
       "$outro": {
@@ -18,35 +19,131 @@
     },
     "produtos": {
       ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
-      ".indexOn": ["id", "nome"],
+      ".indexOn": [
+        "id",
+        "nome"
+      ],
       "$id": {
         ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && (newData.exists() || root.child('usuarios/' + auth.uid + '/papel').val() === 'admin')"
       }
     },
     "clientes": {
       ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
-      ".indexOn": ["id", "nome", "email"],
+      ".indexOn": [
+        "id",
+        "nome",
+        "email"
+      ],
       "$id": {
         ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && (newData.exists() || root.child('usuarios/' + auth.uid + '/papel').val() === 'admin')"
       }
     },
     "locacoes": {
       ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
-      ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
-      ".indexOn": ["id", "produtoId", "clienteId"]
+      ".indexOn": [
+        "id",
+        "produtoId",
+        "clienteId"
+      ],
+      "$id": {
+        ".write": "(auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && root.child('usuarios/' + auth.uid + '/papel').val() === 'admin') || (auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists())",
+        "pagamentos": {
+          "$p": {
+            ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
+          }
+        },
+        "devolucoes": {
+          "$d": {
+            ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
+          }
+        },
+        "contatos": {
+          "$c": {
+            ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
+          }
+        },
+        "agenda": {
+          "$t": {
+            ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.exists()"
+          }
+        },
+        "itens": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.exists()"
+        },
+        "periodos": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()",
+          "$n": {
+            ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
+          }
+        },
+        "ativo": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.val() === false"
+        },
+        "dataDevolucaoReal": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
+        },
+        "devolvidoEm": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
+        },
+        "valorFinal": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
+        },
+        "dataLocacao": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.exists() && (!data.exists() || newData.val() === data.val())"
+        },
+        "dataDevolucao": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.exists()"
+        },
+        "valorDiario": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.exists()"
+        },
+        "valorTotal": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.exists() && newData.isNumber() && (!data.isNumber() || newData.val() >= data.val() - 1)"
+        },
+        "clienteNome": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.isString()"
+        },
+        "localUso": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.exists()"
+        },
+        "taxaEntrega": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true"
+        },
+        "temContrato": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true"
+        }
+      }
     },
     "contratos": {
       ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
-      ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
-      ".indexOn": ["id"]
+      ".indexOn": [
+        "id"
+      ],
+      "$id": {
+        ".write": "(auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && root.child('usuarios/' + auth.uid + '/papel').val() === 'admin') || (auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && newData.exists())"
+      }
     },
     "reservas": {
       ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
-      ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true"
+      "$id": {
+        ".write": "(auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && root.child('usuarios/' + auth.uid + '/papel').val() === 'admin') || (auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists())",
+        "pagamentos": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !newData.exists() && (!data.exists() || (newData.parent().child('ultimaRetirada').isString() && !root.child('locacoes/' + newData.parent().child('ultimaRetirada').val()).exists() && newData.parent().parent().parent().child('locacoes/' + newData.parent().child('ultimaRetirada').val() + '/pagamentos').exists()))",
+          "$p": {
+            ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
+          }
+        },
+        "$campo": {
+          ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true"
+        }
+      }
     },
     "eventos": {
       ".read": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true",
-      ".indexOn": ["data", "locacaoId"],
+      ".indexOn": [
+        "data",
+        "locacaoId"
+      ],
       "$id": {
         ".write": "auth != null && root.child('usuarios/' + auth.uid + '/ativo').val() === true && !data.exists() && newData.exists()"
       }

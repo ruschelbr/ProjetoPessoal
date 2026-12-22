@@ -584,6 +584,7 @@ function novaLocacao(pre) {
                 });
                 atualizacoes[base + 'pagamentos'] = null;
                 atualizacoes[base + 'retiradas/' + id] = Date.now();
+                atualizacoes[base + 'ultimaRetirada'] = id; /* conferido nas regras do Firebase */
             } else {
                 atualizacoes[base + 'status'] = 'convertida';
                 atualizacoes[base + 'locacaoId'] = id;

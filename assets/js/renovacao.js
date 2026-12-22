@@ -139,6 +139,12 @@ function abrirRenovacao(locacaoId) {
         itens.forEach(i => { novo.itens[i.chave] = i.valor; });
         const resumo = camposResumo([...periodosParaGravar(atual), novo]);
         const atualizacoes = prefixar('locacoes/' + locacaoId + '/', resumo);
+        /* Grava so o periodo novo: os precos anteriores nao sao tocados */
+        const gravados = toArray(atual.periodos).length;
+        if (gravados) {
+            delete atualizacoes['locacoes/' + locacaoId + '/periodos'];
+            atualizacoes['locacoes/' + locacaoId + '/periodos/' + gravados] = novo;
+        }
         if (!atual.itens) atualizacoes['locacoes/' + locacaoId + '/itens'] = itensParaGravar(atual);
         const novoTotal = totalDevido({ ...atual, ...resumo });
         adicionarEvento(atualizacoes, 'renovacao', atual, {
