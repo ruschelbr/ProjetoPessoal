@@ -186,6 +186,7 @@ function abrirFormReserva(reservaId, pre) {
                         ${clientesOrdenados.map(c => `<option value="${esc(c.id)}"${c.id === clienteSel ? ' selected' : ''}>${esc(c.nome)}${c.telefone ? ' — ' + esc(c.telefone) : ''}</option>`).join('')}
                     </select>
                 </div>
+                <div data-aviso-cliente></div>
                 <div class="form-grid">
                     <div class="field">
                         <label>Retirada *</label>
@@ -268,6 +269,13 @@ function abrirFormReserva(reservaId, pre) {
         seletor.render();
     }
 
+    const avisarCliente = () => {
+        form.querySelector('[data-aviso-cliente]').innerHTML = htmlAvisoCliente(clientePorId(form.clienteId.value));
+    };
+    form.clienteId.addEventListener('change', avisarCliente);
+    modal.atualizar = avisarCliente;
+    avisarCliente();
+
     function atualizarResumo() {
         const dias = obterDias();
         if (dias <= 0) {
@@ -297,6 +305,8 @@ function abrirFormReserva(reservaId, pre) {
             const motivo = bloqueio(produtoPorId(it.produtoId));
             if (motivo) return toast(`${it.nome}: ${motivo}.`, 'erro');
         }
+
+        if (!existente && !confirmarCliente(cliente)) return;
 
         const id = existente ? existente.id : novoId();
         const itensObj = {};

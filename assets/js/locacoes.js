@@ -268,6 +268,7 @@ function novaLocacao(pre) {
                         ${clientesOrdenados.map(c => `<option value="${esc(c.id)}"${c.id === pre.clienteId ? ' selected' : ''}>${esc(c.nome)}${c.telefone ? ' — ' + esc(c.telefone) : ''}</option>`).join('')}
                     </select>
                 </div>
+                <div data-aviso-cliente></div>
 
                 <div class="form-grid">
                     <div class="field">
@@ -291,21 +292,36 @@ function novaLocacao(pre) {
                     <div data-itens></div>
                 </div>
 
-                <label class="check check-linha"><input type="checkbox" name="comEntrega"> Com entrega (cobrar taxa de entrega)</label>
+                <div class="field">
+                    <label>Onde o equipamento vai ficar *</label>
+                    <input type="text" name="enderecoUso" placeholder="Rua, número, bairro, cidade" autocomplete="off">
+                    <small class="muted">Vem do cadastro do cliente. Mude se for para outro lugar (evento, empresa...).</small>
+                </div>
+
+                <label class="check check-linha"><input type="checkbox" name="comEntrega"> Nós vamos entregar (entra na Agenda)</label>
                 <div class="entrega-box" data-entrega hidden>
                     <div class="form-grid">
                         <div class="field">
-                            <label>Taxa de entrega (R$) *</label>
-                            <input type="number" name="taxaEntrega" step="0.01" min="0" inputmode="decimal" placeholder="0,00">
+                            <label>Data da entrega *</label>
+                            <input type="date" name="dataEntrega" value="${inicioPadrao}">
                         </div>
                         <div class="field">
-                            <label>Observação da entrega</label>
-                            <input type="text" name="obsEntrega" placeholder="Horário, contato no local...">
+                            <label>Horário</label>
+                            <input type="time" name="horaEntrega">
+                        </div>
+                        <div class="field">
+                            <label>Taxa de entrega (R$)</label>
+                            <input type="number" name="taxaEntrega" step="0.01" min="0" inputmode="decimal" placeholder="Vazio = sem taxa">
+                        </div>
+                        <div class="field">
+                            <label>Quem vai</label>
+                            <input type="text" name="quemEntrega" list="listaEquipeEntrega" placeholder="Opcional" autocomplete="off">
+                            ${htmlListaEquipe('listaEquipeEntrega')}
                         </div>
                     </div>
                     <div class="field">
-                        <label>Endereço de entrega</label>
-                        <input type="text" name="enderecoEntrega" placeholder="Endereço onde o equipamento será entregue">
+                        <label>Observação da entrega</label>
+                        <input type="text" name="obsEntrega" placeholder="Ex: falar com a portaria">
                     </div>
                 </div>
                 ${reserva ? '<div data-restantes></div>' : ''}
@@ -427,17 +443,26 @@ function novaLocacao(pre) {
     form.taxaEntrega.addEventListener('input', atualizarResumo);
     form.comEntrega.addEventListener('change', () => {
         form.querySelector('[data-entrega]').hidden = !form.comEntrega.checked;
-        if (form.comEntrega.checked) {
-            const cli = clientePorId(form.clienteId.value);
-            if (!form.enderecoEntrega.value && cli && cli.endereco) form.enderecoEntrega.value = cli.endereco;
-            form.taxaEntrega.focus();
-        }
+        if (form.comEntrega.checked) form.taxaEntrega.focus();
         atualizarResumo();
     });
-    form.clienteId.addEventListener('change', () => {
+    /* A data da entrega acompanha o inicio, ate ser mudada a mao */
+    let dataEntregaManual = false;
+    form.dataEntrega.addEventListener('change', () => { dataEntregaManual = true; });
+    campoInicio.addEventListener('change', () => { if (!dataEntregaManual) form.dataEntrega.value = campoInicio.value; });
+
+    /* Avisos do cliente e endereco do cadastro (sem apagar o que foi digitado) */
+    let enderecoAutomatico = '';
+    function atualizarCliente() {
         const cli = clientePorId(form.clienteId.value);
-        if (form.comEntrega.checked && cli && cli.endereco) form.enderecoEntrega.value = cli.endereco;
-    });
+        form.querySelector('[data-aviso-cliente]').innerHTML = htmlAvisoCliente(cli);
+        const doCadastro = (cli && cli.endereco) || '';
+        if (form.enderecoUso.value === enderecoAutomatico) form.enderecoUso.value = doCadastro;
+        enderecoAutomatico = doCadastro;
+    }
+    form.clienteId.addEventListener('change', atualizarCliente);
+    modal.atualizar = atualizarCliente; /* cadastro completado em outra janela */
+    atualizarCliente();
     ligarAtalhosPrazo(form, () => campoInicio.value, campoFim, aoMudarDatas);
 
     if (typeof montarPagamentoInicial === 'function') montarPagamentoInicial(form.querySelector('[data-pagamento-inicial]'));
@@ -458,8 +483,16 @@ function novaLocacao(pre) {
             const motivo = bloqueio(produtoPorId(it.produtoId) || { id: it.produtoId, disponivel: false });
             if (motivo) return toast(`${it.nome}: ${motivo}.`, 'erro');
         }
+        const enderecoUso = form.enderecoUso.value.trim();
+        if (!enderecoUso) return toast('Informe onde o equipamento vai ficar.', 'erro');
         const taxa = taxaEntrega();
-        if (form.comEntrega.checked && !(taxa > 0)) return toast('Informe o valor da taxa de entrega.', 'erro');
+        if (form.comEntrega.checked) {
+            if (!form.dataEntrega.value) return toast('Informe a data da entrega.', 'erro');
+            if (form.dataEntrega.value > campoFim.value) return toast('A entrega não pode ser depois da devolução.', 'erro');
+            if (taxa < 0) return toast('Taxa de entrega inválida.', 'erro');
+            if (!taxa && !confirm('Entrega sem taxa. Confirmar que não vai cobrar pela entrega?')) return;
+        }
+        if (!confirmarCliente(cliente)) return;
 
         const arquivo = form.contrato.files[0];
         if (arquivo && arquivo.size > TAMANHO_MAX_CONTRATO) return toast('Contrato muito grande (máximo 5 MB).', 'erro');
@@ -494,12 +527,25 @@ function novaLocacao(pre) {
             observacoes: form.observacoes.value.trim(),
             temContrato: false,
             dataDevolucaoReal: null,
+            localUso: { endereco: enderecoUso, observacao: '' },
             ...camposResumo([periodo])
         };
+        if (form.comEntrega.checked) {
+            const entrega = novaTarefa('entrega', {
+                data: form.dataEntrega.value,
+                hora: form.horaEntrega.value,
+                endereco: enderecoUso,
+                responsavel: form.quemEntrega.value.trim(),
+                observacao: form.obsEntrega.value.trim()
+            });
+            /* Locacao lancada depois: a entrega ja aconteceu */
+            if (entrega.data < hojeISO()) Object.assign(entrega, { status: 'feito', fechadoEm: Date.now(), fechadoPor: operadorAtual() });
+            locacao.agenda = { [entrega.id]: entrega };
+        }
         if (taxa > 0) {
             locacao.taxaEntrega = {
                 valor: taxa,
-                endereco: form.enderecoEntrega.value.trim(),
+                endereco: enderecoUso,
                 observacao: form.obsEntrega.value.trim()
             };
         }
@@ -702,6 +748,7 @@ function abrirDetalhesLocacao(locacaoId) {
             const itens = itensDe(loc);
             const sit = situacaoDe(loc);
             const pag = statusPagamento(loc);
+            const local = localDe(loc);
             modal.definirTitulo(nomeProdutoDe(loc));
             const produtoUnico = itens.length === 1 ? produtoPorId(itens[0].produtoId) : null;
 
@@ -713,6 +760,19 @@ function abrirDetalhesLocacao(locacaoId) {
                     </div>
                     <div class="det-badges">${badge(sit.texto, sit.classe)} ${badge(pag.texto, pag.classe)}</div>
                 </div>
+
+                ${cliente && cliente.naoAlugar ? htmlAvisoCliente(cliente) : ''}
+
+                ${loc.ativo ? `
+                    <h3 class="secao-titulo">Onde está</h3>
+                    <div class="linha-acoes">
+                        <span>${local.endereco ? esc(local.endereco) : '<span class="texto-alerta">Endereço não informado</span>'}${local.observacao ? ` <small class="muted">· ${esc(local.observacao)}</small>` : ''}${local.origem ? ` <small class="muted">(${esc(local.origem)})</small>` : ''}</span>
+                        ${htmlLinkMapa(local.endereco)}
+                        <button class="btn btn-ghost btn-sm" onclick="abrirLocal('${esc(loc.id)}')">${local.endereco ? 'Alterar' : 'Informar'}</button>
+                    </div>` : ''}
+
+                ${htmlAgendaLocacao(loc)}
+                ${htmlContatosLocacao(loc)}
 
                 ${itens.length > 1 ? `<h3 class="secao-titulo">Equipamentos (${itens.length})</h3>${htmlItensLocacao(loc)}` : ''}
 
@@ -729,12 +789,12 @@ function abrirDetalhesLocacao(locacaoId) {
                     <h3 class="secao-titulo">Observações</h3>
                     <p class="obs">${esc(loc.observacoes)}</p>` : ''}
 
-                <h3 class="secao-titulo">Entrega</h3>
+                <h3 class="secao-titulo">Taxa de entrega</h3>
                 <div class="linha-acoes">
                     ${taxaEntregaDe(loc) > 0
                         ? `<span>${dinheiro(taxaEntregaDe(loc))}${loc.taxaEntrega.endereco ? ' · ' + esc(loc.taxaEntrega.endereco) : ''}${loc.taxaEntrega.observacao ? ' <small class="muted">· ' + esc(loc.taxaEntrega.observacao) + '</small>' : ''}</span>
                            <button class="btn btn-ghost btn-sm" onclick="abrirTaxaEntrega('${esc(loc.id)}')">Alterar</button>`
-                        : `<span class="muted">Sem entrega.</span>
+                        : `<span class="muted">Sem taxa.</span>
                            <button class="btn btn-sm" onclick="abrirTaxaEntrega('${esc(loc.id)}')">Adicionar taxa de entrega</button>`}
                 </div>
 
@@ -781,11 +841,13 @@ function acoesLocacaoHtml(loc) {
    Devolucao (total ou parcial)
    ========================================================= */
 
-function abrirDevolucao(locacaoId) {
+function abrirDevolucao(locacaoId, tarefaId) {
     const loc = locacaoPorId(locacaoId);
     if (!loc || !loc.ativo) return toast('Locação não está ativa.', 'erro');
     const ativos = itensAtivosDe(loc);
     const varios = itensDe(loc).length > 1;
+    /* Aberta pela agenda ("Buscado"): ja vem marcado que fomos buscar */
+    const busca = tarefaId ? tarefasDe(loc).find(t => t.id === tarefaId) : null;
 
     const linhasItens = ativos.map(it => `
         <div class="dev-item">
@@ -819,16 +881,16 @@ function abrirDevolucao(locacaoId) {
                     </div>
                 </div>
                 <p class="hint" data-aviso-prazo></p>
-                <label class="check check-linha"><input type="checkbox" name="comRetirada"> Com retirada (fomos buscar, cobrar taxa de retirada)</label>
-                <div class="entrega-box" data-retirada hidden>
+                <label class="check check-linha"><input type="checkbox" name="comRetirada"${busca ? ' checked' : ''}> Nós fomos buscar</label>
+                <div class="entrega-box" data-retirada${busca ? '' : ' hidden'}>
                     <div class="form-grid">
                         <div class="field">
-                            <label>Taxa de retirada (R$) *</label>
-                            <input type="number" name="taxaRetirada" step="0.01" min="0" inputmode="decimal" placeholder="0,00">
+                            <label>Taxa de retirada (R$)</label>
+                            <input type="number" name="taxaRetirada" step="0.01" min="0" inputmode="decimal" placeholder="Vazio = sem taxa">
                         </div>
                         <div class="field">
                             <label>Endereço da retirada</label>
-                            <input type="text" name="enderecoRetirada" value="${esc((loc.taxaEntrega && loc.taxaEntrega.endereco) || (clientePorId(loc.clienteId) || {}).endereco || '')}">
+                            <input type="text" name="enderecoRetirada" value="${esc((busca && busca.endereco) || localDe(loc).endereco)}">
                         </div>
                     </div>
                 </div>
@@ -915,10 +977,11 @@ function abrirDevolucao(locacaoId) {
         const ajuste = ajusteCtl ? ajusteCtl.valor() : 0;
         const motivo = ajusteCtl ? ajusteCtl.motivo() : '';
         const taxaRet = taxaDaRetirada();
-        if (form.comRetirada.checked && !(taxaRet > 0)) return toast('Informe o valor da taxa de retirada.', 'erro');
+        if (taxaRet < 0) return toast('Taxa de retirada inválida.', 'erro');
         if (totalDevido(atual) + taxaRet + ajuste < 0) return toast('O desconto não pode ser maior que o valor contratado.', 'erro');
         const recebidoPor = form.recebidoPor.value.trim();
         if (!recebidoPor) return toast('Informe quem recebeu o equipamento.', 'erro');
+        if (form.comRetirada.checked && !taxaRet && !confirm('Busca sem taxa. Confirmar que não vai cobrar pela retirada?')) return;
 
         const devId = novoId();
         const condicoes = {};
@@ -957,6 +1020,10 @@ function abrirDevolucao(locacaoId) {
                 [base + 'valorFinal']: totalDevido({ ...futura, ativo: false })
             });
         }
+
+        /* Tudo devolvido: nada mais a entregar ou buscar. Parcial: conclui so a busca que abriu esta tela. */
+        tarefasDe(atual).filter(t => t.status === 'pendente' && (encerra || t.id === tarefaId))
+            .forEach(t => fecharTarefa(atualizacoes, locacaoId, t, t.tipo === 'busca' && !form.comRetirada.checked ? 'cancelado' : 'feito'));
 
         const paraManutencao = manutCtl ? manutCtl.selecionados() : [];
         itensDe(atual).filter(i => chaves.includes(i.chave)).forEach(i => {
@@ -1091,7 +1158,6 @@ function abrirTaxaEntrega(locacaoId) {
     const loc = locacaoPorId(locacaoId);
     if (!loc) return;
     const atual = loc.taxaEntrega || {};
-    const cliente = clientePorId(loc.clienteId);
     const modal = abrirModal({
         titulo: 'Taxa de entrega',
         tamanho: 'sm',
@@ -1101,10 +1167,6 @@ function abrirTaxaEntrega(locacaoId) {
                 <div class="field">
                     <label>Valor da taxa (R$) *</label>
                     <input type="number" name="valor" step="0.01" min="0" inputmode="decimal" value="${atual.valor ? arred(atual.valor).toFixed(2) : ''}" placeholder="0,00" autofocus>
-                </div>
-                <div class="field">
-                    <label>Endereço de entrega</label>
-                    <input type="text" name="endereco" value="${esc(atual.endereco || (cliente && cliente.endereco) || '')}">
                 </div>
                 <div class="field">
                     <label>Observação</label>
@@ -1124,7 +1186,7 @@ function abrirTaxaEntrega(locacaoId) {
         if (valor < 0) return toast('Valor inválido.', 'erro');
         const anterior = taxaEntregaDe(loc);
         if (!valor && !anterior) return toast('Informe o valor da taxa.', 'erro');
-        const novo = valor > 0 ? { valor, endereco: form.endereco.value.trim(), observacao: form.observacao.value.trim() } : null;
+        const novo = valor > 0 ? { valor, endereco: atual.endereco || localDe(loc).endereco, observacao: form.observacao.value.trim() } : null;
         const atualizacoes = { ['locacoes/' + locacaoId + '/taxaEntrega']: novo };
         adicionarEvento(atualizacoes, 'taxa_entrega', loc, {
             valor,

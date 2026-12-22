@@ -316,12 +316,13 @@ function renderEquipe() {
     }
     el.innerHTML = `
         <div class="tabela-wrap"><table class="tabela">
-            <thead><tr><th>Nome</th><th>E-mail</th><th>Acesso</th><th>Situação</th><th></th></tr></thead>
+            <thead><tr><th>Nome</th><th>E-mail</th><th>Telefone</th><th>Acesso</th><th>Situação</th><th></th></tr></thead>
             <tbody>
                 ${lista.map(u => `
                     <tr class="clicavel" onclick="abrirFormUsuario('${esc(u.uid)}')">
                         <td data-label="Nome"><strong>${esc(u.nome)}</strong>${u.uid === usuarioAtual.uid ? ' <small class="muted">(você)</small>' : ''}</td>
                         <td data-label="E-mail">${esc(u.email || '')}</td>
+                        <td data-label="Telefone">${esc(u.telefone || '—')}</td>
                         <td data-label="Acesso">${badge(PAPEIS[u.papel] || u.papel, u.papel === 'admin' ? 'info' : 'neutro')}</td>
                         <td data-label="Situação">${u.ativo === false ? badge('Desativado', 'perigo') : badge('Ativo', 'ok')}</td>
                         <td class="acoes-celula" onclick="event.stopPropagation()">
@@ -364,6 +365,10 @@ function abrirFormUsuario(uid) {
                 <div class="field">
                     <label>E-mail *</label>
                     <input type="email" name="email" value="${esc(u ? u.email || '' : '')}"${u ? ' readonly' : ''} required>
+                </div>
+                <div class="field">
+                    <label>Telefone</label>
+                    <input type="tel" name="telefone" value="${esc(u ? u.telefone || '' : '')}" placeholder="(00) 00000-0000">
                 </div>
                 ${u ? '' : `
                 <div class="field">
@@ -410,7 +415,8 @@ function abrirFormUsuario(uid) {
         if (u) {
             const ok = await salvarComBotao(form.querySelector('[type=submit]'), () => gravar({
                 ['usuarios/' + u.uid + '/nome']: nome,
-                ['usuarios/' + u.uid + '/papel']: papel
+                ['usuarios/' + u.uid + '/papel']: papel,
+                ['usuarios/' + u.uid + '/telefone']: form.telefone.value.trim()
             }), 'Usuário atualizado!');
             if (ok) modal.fechar();
             return;
@@ -428,7 +434,7 @@ function abrirFormUsuario(uid) {
                 throw new Error(mensagemErroAuth(err));
             }
             return gravar({
-                ['usuarios/' + novoUid]: { nome, email, papel, ativo: true, criadoEm: Date.now(), criadoPor: usuarioAtual.nome }
+                ['usuarios/' + novoUid]: { nome, email, telefone: form.telefone.value.trim(), papel, ativo: true, criadoEm: Date.now(), criadoPor: usuarioAtual.nome }
             });
         }, 'Acesso criado para ' + nome + '!');
         if (ok) modal.fechar();

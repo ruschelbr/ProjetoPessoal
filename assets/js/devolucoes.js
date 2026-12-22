@@ -27,7 +27,7 @@ function renderDevolucoes() {
     const termo = normalizar(document.getElementById('buscaDevolucoes').value);
     let itens = ativas;
     if (filtrosDev.situacao !== 'todas') itens = itens.filter(l => situacaoDe(l).chave === filtrosDev.situacao);
-    if (termo) itens = itens.filter(l => normalizar(textoItensDe(l) + ' ' + nomeClienteDe(l)).includes(termo));
+    if (termo) itens = itens.filter(l => normalizar([textoItensDe(l), nomeClienteDe(l), localDe(l).endereco].join(' ')).includes(termo));
 
     listaEl.innerHTML = tabelaLocacoesAtivas(itens, {
         vazio: ativas.length ? 'Nenhuma locação com esse filtro.' : 'Nenhum equipamento locado no momento.'

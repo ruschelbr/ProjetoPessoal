@@ -227,6 +227,12 @@ function atualizarContadoresNav() {
         el.textContent = alertas;
         el.hidden = alertas === 0;
     }
+    const tarefasHoje = todasTarefas('pendente').filter(x => x.t.data <= hojeISO()).length;
+    const elA = document.getElementById('navContadorAgenda');
+    if (elA) {
+        elA.textContent = tarefasHoje;
+        elA.hidden = tarefasHoje === 0;
+    }
     const proximas = dados.reservas.filter(r => r.status === 'ativa' && diasEntre(hojeISO(), r.inicio) <= DIAS_AVISO).length;
     const elR = document.getElementById('navContadorReservas');
     if (elR) {

@@ -138,7 +138,8 @@ function abrirDetalhesProduto(produtoId) {
                     <button class="linha-link" onclick="abrirDetalhesLocacao('${esc(ativa.id)}')">
                         <span>${esc(nomeClienteDe(ativa))}</span>
                         <span>até ${fmtData(fimAtual(ativa))} ${badge(situacaoDe(ativa).texto, situacaoDe(ativa).classe)}</span>
-                    </button>` : ''}
+                    </button>
+                    <p class="hint hint-solto">Onde está: ${esc(localDe(ativa).endereco || 'endereço não informado')} ${htmlLinkMapa(localDe(ativa).endereco)}</p>` : ''}
 
                 ${htmlManutencaoProduto(p)}
 

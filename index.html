@@ -55,6 +55,7 @@
                 </a>
                 <nav class="nav" aria-label="Navegação principal">
                     <a class="nav-tab" data-rota="dashboard" href="#dashboard">Painel <span id="navContadorAlertas" class="nav-contador" hidden>0</span></a>
+                    <a class="nav-tab" data-rota="agenda" href="#agenda">Agenda <span id="navContadorAgenda" class="nav-contador" hidden>0</span></a>
                     <a class="nav-tab" data-rota="equipamentos" href="#equipamentos">Equipamentos</a>
                     <a class="nav-tab" data-rota="clientes" href="#clientes">Clientes</a>
                     <a class="nav-tab" data-rota="pagamentos" href="#pagamentos">Pagamentos</a>
@@ -82,6 +83,7 @@
                     <button class="btn btn-primary" onclick="novaLocacao()">Nova locação</button>
                 </div>
                 <div id="dashboardStats" class="stats"></div>
+                <div id="dashboardAgenda"></div>
                 <div id="dashboardAlertas"></div>
                 <div id="dashboardReservas"></div>
                 <div id="dashboardBackup"></div>
@@ -91,6 +93,21 @@
                     </div>
                     <div id="dashboardLocacoes"></div>
                 </div>
+            </section>
+
+            <!-- Agenda -->
+            <section id="view-agenda" class="view">
+                <div class="page-header">
+                    <div>
+                        <h1>Agenda</h1>
+                        <p class="muted">Entregas e buscas marcadas, e o que está vencendo sem busca.</p>
+                    </div>
+                </div>
+                <div class="toolbar">
+                    <input type="search" id="buscaAgenda" placeholder="Buscar por cliente, equipamento, endereço..." autocomplete="off">
+                    <div class="chips" id="filtroAgenda"></div>
+                </div>
+                <div id="listaAgenda"></div>
             </section>
 
             <!-- Equipamentos -->
@@ -144,7 +161,7 @@
                     </div>
                 </div>
                 <div class="toolbar">
-                    <input type="search" id="buscaDevolucoes" placeholder="Buscar por cliente, equipamento ou série..." autocomplete="off">
+                    <input type="search" id="buscaDevolucoes" placeholder="Buscar por cliente, equipamento, série ou endereço..." autocomplete="off">
                     <div class="chips" id="filtroDevolucoes"></div>
                 </div>
                 <div class="card">
@@ -225,6 +242,8 @@
     <script src="assets/js/core.js"></script>
     <script src="assets/js/ui.js"></script>
     <script src="assets/js/acesso.js"></script>
+    <script src="assets/js/enderecos.js"></script>
+    <script src="assets/js/agenda.js"></script>
     <script src="assets/js/locacoes.js"></script>
     <script src="assets/js/renovacao.js"></script>
     <script src="assets/js/dashboard.js"></script>

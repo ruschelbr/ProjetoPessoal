@@ -37,7 +37,7 @@ function tabelaLocacoesAtivas(lista, opcoes) {
         html += `
             <tr class="clicavel" onclick="abrirDetalhesLocacao('${id}')">
                 <td data-label="Equipamento"><strong>${esc(nomeProdutoDe(loc))}</strong></td>
-                <td data-label="Cliente">${esc(nomeClienteDe(loc))}</td>
+                <td data-label="Cliente"><span>${esc(nomeClienteDe(loc))}<small class="muted bloco local-tabela">${esc(localDe(loc).endereco || 'Endereço não informado')}</small></span></td>
                 <td data-label="Vencimento"><span>${fmtData(fimAtual(loc))} ${badge(sit.texto, sit.classe)}</span></td>
                 <td data-label="Total" class="num"><span>${dinheiro(totalDevido(loc))}${nPeriodos > 1 ? `<small class="muted bloco">${nPeriodos} períodos</small>` : ''}</span></td>
                 <td data-label="Saldo" class="num ${saldo > 0 ? 'texto-perigo' : 'texto-ok'}">${saldo > 0 ? dinheiro(saldo) : 'Quitado'}</td>
@@ -82,6 +82,8 @@ function renderDashboard() {
         cartaoStat('Recebido no mês', dinheiro(recebidoMes), new Date().toLocaleDateString('pt-BR', { month: 'long' }));
 
     if (alertasEl && typeof renderAlertas === 'function') renderAlertas(alertasEl, ativas);
+    const agendaEl = document.getElementById('dashboardAgenda');
+    if (agendaEl) renderAgendaPainel(agendaEl);
     const backupEl = document.getElementById('dashboardBackup');
     if (backupEl && typeof htmlLembreteBackup === 'function') backupEl.innerHTML = htmlLembreteBackup();
     const reservasEl = document.getElementById('dashboardReservas');

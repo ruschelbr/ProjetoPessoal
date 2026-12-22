@@ -662,6 +662,9 @@ const TIPOS_EVENTO = {
     reserva: { texto: 'Reserva', classe: 'info' },
     reserva_alterada: { texto: 'Reserva alterada', classe: 'neutro' },
     reserva_cancelada: { texto: 'Reserva cancelada', classe: 'neutro' },
+    agenda: { texto: 'Agenda', classe: 'info' },
+    contato: { texto: 'Contato', classe: 'neutro' },
+    local: { texto: 'Mudança de endereço', classe: 'neutro' },
     manutencao: { texto: 'Manutenção', classe: 'alerta' },
     manutencao_fim: { texto: 'Manutenção finalizada', classe: 'ok' }
 };

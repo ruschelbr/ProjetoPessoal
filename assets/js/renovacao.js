@@ -213,15 +213,19 @@ function renderAlertas(el, ativas) {
                 const sit = situacaoDe(l);
                 const saldo = saldoDe(l);
                 const wpp = mensagemAviso(l);
+                const busca = buscaPendente(l);
                 const id = esc(l.id);
                 return `
                     <div class="alerta-item ${sit.chave === 'vencida' ? 'perigo' : ''}">
                         <div class="alerta-texto" onclick="abrirDetalhesLocacao('${id}')">
                             <strong>${esc(nomeProdutoDe(l))} · ${esc(nomeClienteDe(l))}</strong>
                             <span>${badge(sit.texto, sit.classe)} Devolução prevista ${fmtData(fimAtual(l))}${saldo > 0 ? ` · a receber ${dinheiro(saldo)}` : ''}</span>
+                            <span class="bloco">${esc(localDe(l).endereco || 'Endereço não informado')}${busca ? ` · <span class="texto-info">busca marcada: ${esc(quandoTarefa(busca))}</span>` : ''}</span>
+                            ${htmlUltimoContato(l)}
                         </div>
                         <div class="alerta-acoes">
-                            ${wpp ? `<a class="btn btn-sm btn-ghost" href="${wpp}" target="_blank" rel="noopener">Avisar no WhatsApp</a>` : ''}
+                            ${wpp ? `<a class="btn btn-sm btn-ghost" href="${wpp}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+                            ${busca ? '' : `<button class="btn btn-sm btn-ghost" onclick="abrirTarefa('${id}', null, 'busca')">Marcar busca</button>`}
                             <button class="btn btn-sm" onclick="abrirRenovacao('${id}')">Renovar</button>
                             <button class="btn btn-sm btn-primary" onclick="abrirDevolucao('${id}')">Devolver</button>
                         </div>

@@ -366,7 +366,7 @@ a { color: inherit; }
 .alerta-item.perigo { border-left-color: var(--perigo); }
 .alerta-texto { flex: 1; min-width: 0; cursor: pointer; }
 .alerta-texto strong { display: block; }
-.alerta-texto span { color: var(--muted); font-size: 13px; }
+.alerta-texto span:where(:not(.badge)) { color: var(--muted); font-size: 13px; }
 .alerta-acoes { display: flex; gap: 6px; flex-shrink: 0; }
 
 /* =========================================================
@@ -389,7 +389,7 @@ input:focus, select:focus, textarea:focus {
     box-shadow: 0 0 0 3px rgba(50, 195, 187, 0.18);
 }
 input[readonly] { color: var(--muted); }
-input[type=date] { color-scheme: dark; }
+input[type=date], input[type=time] { color-scheme: dark; }
 input[type=file] { padding: 8px; font-size: 13px; }
 input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--primary); }
 select { color-scheme: dark; }
@@ -647,3 +647,15 @@ textarea { resize: vertical; min-height: 60px; }
 /* Itens da reserva que ficam para outra retirada */
 .caixa-aviso { border-left: 3px solid var(--alerta); padding-bottom: 12px; }
 .caixa-aviso p { margin: 0 0 8px; }
+
+/* Agenda, enderecos e contatos */
+.alerta-item.feita { border-left-color: var(--ok); }
+.alerta-texto span.bloco { margin-top: 3px; }
+.alerta-texto .texto-perigo { color: var(--perigo); }
+.alerta-texto .texto-alerta { color: var(--alerta); }
+.alerta-texto .texto-info { color: var(--info); }
+.hint-solto { margin: 8px 0 14px; }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.local-tabela { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-empresa][hidden] { display: none; }
+input[type="time"] { color-scheme: dark; }
