@@ -172,6 +172,11 @@ function fimAtual(loc) {
     return p[p.length - 1].fim || loc.dataDevolucao;
 }
 
+/* Fim para mostrar na tela: previsto (ativa ou cancelada) ou real (devolvida). */
+function fimExibido(loc) {
+    return loc.ativo || loc.cancelada ? fimAtual(loc) : loc.dataDevolucaoReal;
+}
+
 function totalContratado(loc) {
     return arred(periodosDe(loc).reduce((s, p) => s + (Number(p.valor) || 0), 0));
 }
@@ -294,6 +299,8 @@ function totalSemAjuste(loc) {
 }
 
 function totalDevido(loc) {
+    /* Cancelada: nada e cobrado, a nao ser o que a empresa decidiu reter */
+    if (loc.cancelada) return loc.cancelada.retido ? totalPago(loc) : 0;
     return arred(totalSemAjuste(loc) + ajusteDe(loc));
 }
 
@@ -330,6 +337,7 @@ function diasParaVencer(loc) {
 }
 
 function situacaoDe(loc) {
+    if (loc.cancelada) return { chave: 'cancelada', texto: 'Cancelada', classe: 'neutro' };
     if (!loc.ativo) return { chave: 'devolvida', texto: 'Devolvida', classe: 'neutro' };
     const d = diasParaVencer(loc);
     if (d < 0) return { chave: 'vencida', texto: `Vencida há ${-d} ${plural(-d, 'dia')}`, classe: 'perigo' };
@@ -651,6 +659,8 @@ function gravarDireto(atualizacoes) {
 
 const TIPOS_EVENTO = {
     locacao: { texto: 'Locação', classe: 'info' },
+    locacao_corrigida: { texto: 'Locação corrigida', classe: 'neutro' },
+    locacao_cancelada: { texto: 'Locação cancelada', classe: 'perigo' },
     renovacao: { texto: 'Renovação', classe: 'info' },
     renovacao_removida: { texto: 'Renovação removida', classe: 'neutro' },
     pagamento: { texto: 'Pagamento', classe: 'ok' },

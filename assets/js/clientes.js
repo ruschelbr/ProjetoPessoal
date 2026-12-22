@@ -75,8 +75,8 @@ function abrirDetalhesCliente(clienteId) {
                 const pag = statusPagamento(l);
                 return `
                     <button class="linha-link" onclick="abrirDetalhesLocacao('${esc(l.id)}')">
-                        <span><strong>${esc(nomeProdutoDe(l))}</strong><small class="muted bloco">${fmtData(inicioDe(l))} → ${fmtData(l.ativo ? fimAtual(l) : l.dataDevolucaoReal)}</small></span>
-                        <span class="linha-link-dir">${dinheiro(totalDevido(l))} ${l.ativo ? badge(sit.texto, sit.classe) : ''} ${badge(pag.texto, pag.classe)}</span>
+                        <span><strong>${esc(nomeProdutoDe(l))}</strong><small class="muted bloco">${fmtData(inicioDe(l))} → ${fmtData(fimExibido(l))}</small></span>
+                        <span class="linha-link-dir">${dinheiro(totalDevido(l))} ${l.ativo || l.cancelada ? badge(sit.texto, sit.classe) : ''} ${l.cancelada && !saldoDe(l) ? '' : badge(pag.texto, pag.classe)}</span>
                     </button>`;
             };
 

@@ -113,7 +113,7 @@ function abrirDetalhesProduto(produtoId) {
             const ativa = locacaoAtivaDoProduto(p.id);
             const reservas = reservasAtivas().filter(r => itensDe(r).some(i => i.produtoId === p.id));
             /* Locacoes em que este equipamento ja foi devolvido (inclusive devolucao parcial) */
-            const historico = dados.locacoes.map(l => {
+            const historico = dados.locacoes.filter(l => !l.cancelada).map(l => {
                 const item = itensDe(l).find(i => i.produtoId === p.id && i.devolucaoId);
                 if (!item) return null;
                 const dev = devolucoesDe(l).find(d => d.id === item.devolucaoId || (item.devolucaoId === 'legado' && d.legado));

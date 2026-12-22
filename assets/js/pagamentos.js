@@ -33,7 +33,8 @@ function renderPagamentos() {
         cartaoStat('Atrasado', dinheiro(vencidoNaoPago), 'vencidas ou já devolvidas', vencidoNaoPago > 0 ? 'perigo' : '') +
         cartaoStat('Recebido no mês', dinheiro(recebidoMes), textoQtdRecebimentos(recebimentosMes), 'ok');
 
-    const contar = { aberto: emAberto.length, quitadas: todas.length - emAberto.length, todas: todas.length };
+    const quitada = l => saldoDe(l) <= 0 && !l.cancelada;
+    const contar = { aberto: emAberto.length, quitadas: todas.filter(quitada).length, todas: todas.length };
     chipsEl.innerHTML = [['aberto', 'Em aberto'], ['quitadas', 'Quitadas'], ['todas', 'Todas'], ['recebimentos', 'Recebimentos']]
         .map(([v, t]) => `<button class="chip${filtrosPag.visao === v ? ' active' : ''}" onclick="definirVisaoPag('${v}')">${t}${contar[v] !== undefined ? ` <small>${contar[v]}</small>` : ''}</button>`).join('');
 
@@ -49,7 +50,7 @@ function renderPagamentos() {
 
     let itens = todas.filter(casa);
     if (filtrosPag.visao === 'aberto') itens = itens.filter(l => saldoDe(l) > 0);
-    if (filtrosPag.visao === 'quitadas') itens = itens.filter(l => saldoDe(l) <= 0);
+    if (filtrosPag.visao === 'quitadas') itens = itens.filter(quitada);
 
     /* Em aberto: atrasados primeiro. Demais: mais recentes primeiro. */
     itens.sort((a, b) => {
@@ -87,10 +88,10 @@ function renderPagamentos() {
             <tr class="clicavel" onclick="abrirDetalhesLocacao('${id}')">
                 <td data-label="Cliente"><strong>${esc(nomeClienteDe(l))}</strong></td>
                 <td data-label="Equipamento">${esc(nomeProdutoDe(l))}</td>
-                <td data-label="Locação"><span>${fmtDataCurta(inicioDe(l))} → ${fmtDataCurta(l.ativo ? fimAtual(l) : l.dataDevolucaoReal)} ${badge(sit.chave === 'emdia' ? 'Ativa' : sit.texto, sit.classe)}</span></td>
+                <td data-label="Locação"><span>${fmtDataCurta(inicioDe(l))} → ${fmtDataCurta(fimExibido(l))} ${badge(sit.chave === 'emdia' ? 'Ativa' : sit.texto, sit.classe)}</span></td>
                 <td data-label="Total" class="num">${dinheiro(totalDevido(l))}</td>
                 <td data-label="Pago" class="num texto-ok">${dinheiro(totalPago(l))}</td>
-                <td data-label="Saldo" class="num">${saldo > 0 ? `<strong class="texto-perigo">${dinheiro(saldo)}</strong>` : badge(pag.texto, pag.classe)}</td>
+                <td data-label="Saldo" class="num">${saldo > 0 ? `<strong class="texto-perigo">${dinheiro(saldo)}</strong>` : l.cancelada && !saldo ? '—' : badge(pag.texto, pag.classe)}</td>
                 <td class="acoes-celula" onclick="event.stopPropagation()">
                     <button class="btn btn-sm${saldo > 0 ? ' btn-primary' : ''}" onclick="abrirPagamento('${id}')">${saldo > 0 ? 'Registrar pagamento' : 'Pagamentos'}</button>
                 </td>
@@ -233,6 +234,7 @@ function abrirPagamento(locacaoId) {
         e.preventDefault();
         const atual = locacaoPorId(locacaoId);
         if (!atual) return;
+        if (atual.cancelada) return toast('Esta locação foi cancelada. Não é possível registrar pagamento.', 'erro');
         const valor = arred(form.valor.value);
         if (!(valor > 0)) return toast('Informe o valor recebido.', 'erro');
         if (!form.data.value) return toast('Informe a data do pagamento.', 'erro');

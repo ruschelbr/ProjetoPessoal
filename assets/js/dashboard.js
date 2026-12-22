@@ -40,7 +40,7 @@ function tabelaLocacoesAtivas(lista, opcoes) {
                 <td data-label="Cliente"><span>${esc(nomeClienteDe(loc))}<small class="muted bloco local-tabela">${esc(localDe(loc).endereco || 'Endereço não informado')}</small></span></td>
                 <td data-label="Vencimento"><span>${fmtData(fimAtual(loc))} ${badge(sit.texto, sit.classe)}</span></td>
                 <td data-label="Total" class="num"><span>${dinheiro(totalDevido(loc))}${nPeriodos > 1 ? `<small class="muted bloco">${nPeriodos} períodos</small>` : ''}</span></td>
-                <td data-label="Saldo" class="num ${saldo > 0 ? 'texto-perigo' : 'texto-ok'}">${saldo > 0 ? dinheiro(saldo) : 'Quitado'}</td>
+                <td data-label="Saldo" class="num ${saldo > 0 ? 'texto-perigo' : 'texto-ok'}"><span>${saldo > 0 ? dinheiro(saldo) : 'Quitado'}${atrasoDe(loc).valor > 0 ? `<small class="bloco">${htmlAtraso(loc)}</small>` : ''}</span></td>
                 <td class="acoes-celula" onclick="event.stopPropagation()">
                     ${typeof abrirRenovacao === 'function' ? `<button class="btn btn-sm" onclick="abrirRenovacao('${id}')">Renovar</button>` : ''}
                     <button class="btn btn-sm btn-primary" onclick="abrirDevolucao('${id}')">Devolver</button>
@@ -72,13 +72,14 @@ function renderDashboard() {
     const emManut = dados.produtos.filter(p => p.manutencao).length;
     const emLocacao = arred(ativas.reduce((s, l) => s + totalDevido(l), 0));
     const aReceber = arred(dados.locacoes.reduce((s, l) => s + Math.max(0, saldoDe(l)), 0));
+    const atraso = arred(ativas.reduce((s, l) => s + atrasoDe(l).valor, 0));
     const mesAtual = hojeISO().slice(0, 7);
     const recebidoMes = arred(todosRecebimentos().filter(r => String(r.pag.data).slice(0, 7) === mesAtual).reduce((s, r) => s + r.pag.valor, 0));
 
     statsEl.innerHTML =
         cartaoStat('Locações ativas', ativas.length, dinheiro(emLocacao) + ' contratados') +
         cartaoStat('Equipamentos livres', livres, `de ${dados.produtos.length} cadastrados` + (emManut ? ` · ${emManut} em manutenção` : '')) +
-        cartaoStat('A receber', dinheiro(aReceber), 'saldo em aberto', aReceber > 0 ? 'alerta' : '') +
+        cartaoStat('A receber', dinheiro(aReceber), atraso > 0 ? `+ ${dinheiro(atraso)} de atraso estimado` : 'saldo em aberto', aReceber > 0 ? 'alerta' : '') +
         cartaoStat('Recebido no mês', dinheiro(recebidoMes), new Date().toLocaleDateString('pt-BR', { month: 'long' }));
 
     if (alertasEl && typeof renderAlertas === 'function') renderAlertas(alertasEl, ativas);

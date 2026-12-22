@@ -219,7 +219,7 @@ function renderAlertas(el, ativas) {
                     <div class="alerta-item ${sit.chave === 'vencida' ? 'perigo' : ''}">
                         <div class="alerta-texto" onclick="abrirDetalhesLocacao('${id}')">
                             <strong>${esc(nomeProdutoDe(l))} · ${esc(nomeClienteDe(l))}</strong>
-                            <span>${badge(sit.texto, sit.classe)} Devolução prevista ${fmtData(fimAtual(l))}${saldo > 0 ? ` · a receber ${dinheiro(saldo)}` : ''}</span>
+                            <span>${badge(sit.texto, sit.classe)} Devolução prevista ${fmtData(fimAtual(l))}${saldo > 0 ? ` · a receber ${dinheiro(saldo)}` : ''} ${htmlAtraso(l)}</span>
                             <span class="bloco">${esc(localDe(l).endereco || 'Endereço não informado')}${busca ? ` · <span class="texto-info">busca marcada: ${esc(quandoTarefa(busca))}</span>` : ''}</span>
                             ${htmlUltimoContato(l)}
                         </div>

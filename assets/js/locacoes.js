@@ -432,7 +432,8 @@ function novaLocacao(pre) {
             (n ? ` · ${n} ${plural(n, 'equipamento')}` : '') +
             (subtotal > 0 ? ` · ${dinheiro(subtotal)}` : '') +
             (taxa > 0 ? ` + entrega ${dinheiro(taxa)}` : '') +
-            (subtotal + taxa > 0 ? ` · Total <strong>${dinheiro(subtotal + taxa)}</strong>` : '');
+            (subtotal + taxa > 0 ? ` · Total <strong>${dinheiro(subtotal + taxa)}</strong>` : '') +
+            (campoInicio.value > hojeISO() ? '<br><span class="texto-alerta">O início é no futuro, mas o equipamento já fica como locado a partir de hoje. Se ele só sai nesse dia, prefira fazer uma reserva.</span>' : '');
     }
     /* usado pelo pagamento inicial para comparar com o total */
     form.totalLocacao = () => arred(itensCtl.total() + taxaEntrega());
@@ -665,6 +666,14 @@ function htmlPeriodos(loc) {
                 </div>`;
         }
     });
+    if (loc.cancelada && totalSemAjuste(loc) !== totalDevido(loc)) {
+        html += `
+            <div class="periodo periodo-ajuste">
+                <span class="periodo-num">Cancelada</span>
+                <span class="periodo-datas">${loc.cancelada.retido ? 'Só o valor já recebido foi mantido' : 'Nada será cobrado'}</span>
+                <strong class="periodo-valor">${totalSemAjuste(loc) > totalDevido(loc) ? '− ' : '+ '}${dinheiro(Math.abs(totalSemAjuste(loc) - totalDevido(loc)))}</strong>
+            </div>`;
+    }
     html += `
             <div class="periodo periodo-total">
                 <span class="periodo-num">Total</span>
@@ -693,7 +702,7 @@ function htmlItensLocacao(loc) {
         const p = produtoPorId(it.produtoId);
         const dev = it.devolucaoId ? devs.find(d => d.id === it.devolucaoId) : null;
         const cond = dev && dev.condicoes ? dev.condicoes[it.chave] : '';
-        const status = !it.devolucaoId
+        const status = loc.cancelada ? badge('Cancelado', 'neutro') : !it.devolucaoId
             ? badge('Com o cliente', 'info')
             : badge('Devolvido' + (dev ? ' ' + fmtDataCurta(dev.data) : ''), cond === 'Danificado' ? 'perigo' : cond === 'Pequenos danos' ? 'alerta' : 'ok');
         return `
@@ -749,6 +758,7 @@ function abrirDetalhesLocacao(locacaoId) {
             const sit = situacaoDe(loc);
             const pag = statusPagamento(loc);
             const local = localDe(loc);
+            const atraso = atrasoDe(loc);
             modal.definirTitulo(nomeProdutoDe(loc));
             const produtoUnico = itens.length === 1 ? produtoPorId(itens[0].produtoId) : null;
 
@@ -758,9 +768,10 @@ function abrirDetalhesLocacao(locacaoId) {
                         <div class="det-cliente">${esc(nomeClienteDe(loc))}</div>
                         <div class="muted">${cliente && cliente.telefone ? esc(cliente.telefone) : ''}${produtoUnico ? ' · ' + esc(labelCategoria(produtoUnico)) + ' · Série ' + esc(produtoUnico.serie) : ''}</div>
                     </div>
-                    <div class="det-badges">${badge(sit.texto, sit.classe)} ${badge(pag.texto, pag.classe)}</div>
+                    <div class="det-badges">${badge(sit.texto, sit.classe)} ${loc.cancelada && !saldoDe(loc) ? '' : badge(pag.texto, pag.classe)}</div>
                 </div>
 
+                ${loc.cancelada ? `<p class="obs">Cancelada em ${fmtData(isoDe(new Date(loc.cancelada.em)))} por ${esc(loc.cancelada.por || '—')}: ${esc(loc.cancelada.motivo)}</p>` : ''}
                 ${cliente && cliente.naoAlugar ? htmlAvisoCliente(cliente) : ''}
 
                 ${loc.ativo ? `
@@ -781,6 +792,7 @@ function abrirDetalhesLocacao(locacaoId) {
 
                 <h3 class="secao-titulo">Financeiro</h3>
                 ${htmlResumoFinanceiro(loc)}
+                ${atraso.valor > 0 ? `<p class="hint hint-solto">${htmlAtraso(loc)} até hoje: ${atraso.dias} ${plural(atraso.dias, 'dia')} × ${dinheiro(atraso.diaria)}. É uma estimativa e ainda não está no total. Você decide se cobra ao registrar a devolução.</p>` : ''}
                 <div data-extra-pagamentos></div>
 
                 ${htmlDevolucoes(loc)}
@@ -791,7 +803,7 @@ function abrirDetalhesLocacao(locacaoId) {
 
                 <h3 class="secao-titulo">Taxa de entrega</h3>
                 <div class="linha-acoes">
-                    ${taxaEntregaDe(loc) > 0
+                    ${loc.cancelada ? '<span class="muted">Locação cancelada.</span>' : taxaEntregaDe(loc) > 0
                         ? `<span>${dinheiro(taxaEntregaDe(loc))}${loc.taxaEntrega.endereco ? ' · ' + esc(loc.taxaEntrega.endereco) : ''}${loc.taxaEntrega.observacao ? ' <small class="muted">· ' + esc(loc.taxaEntrega.observacao) + '</small>' : ''}</span>
                            <button class="btn btn-ghost btn-sm" onclick="abrirTaxaEntrega('${esc(loc.id)}')">Alterar</button>`
                         : `<span class="muted">Sem taxa.</span>
@@ -821,6 +833,8 @@ function abrirDetalhesLocacao(locacaoId) {
 function acoesLocacaoHtml(loc) {
     const id = esc(loc.id);
     let html = '';
+    if (ehAdmin() && loc.ativo && !devolucoesDe(loc).length) html += `<button class="btn btn-danger-ghost" onclick="abrirCancelarLocacao('${id}')">Cancelar locação</button>`;
+    if (ehAdmin() && !loc.cancelada) html += `<button class="btn btn-ghost" onclick="abrirCorrecao('${id}')">Corrigir</button>`;
     if (loc.ativo) {
         if (ehAdmin() && periodosDe(loc).length > 1) {
             html += `<button class="btn btn-danger-ghost" onclick="removerUltimoPeriodo('${id}')">Remover último período</button>`;
@@ -830,6 +844,7 @@ function acoesLocacaoHtml(loc) {
         const ativos = itensAtivosDe(loc).length;
         html += `<button class="btn btn-primary" onclick="abrirDevolucao('${id}')">${itensDe(loc).length > 1 && ativos > 0 ? 'Devolver itens' : 'Devolver'}</button>`;
     } else if (saldoDe(loc) < 0) {
+        if (loc.cancelada && ehAdmin()) html += `<button class="btn btn-ghost" onclick="reterValorCancelada('${id}')">Ficou com a empresa</button>`;
         html += `<button class="btn btn-primary" onclick="abrirEstorno('locacoes','${id}')">Devolver ${dinheiro(-saldoDe(loc))} ao cliente</button>`;
     } else if (typeof abrirPagamento === 'function' && saldoDe(loc) > 0) {
         html += `<button class="btn btn-primary" onclick="abrirPagamento('${id}')">Registrar pagamento</button>`;

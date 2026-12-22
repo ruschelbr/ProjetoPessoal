@@ -137,7 +137,7 @@ function renderAgenda() {
                 <div class="alerta-item ${sit.chave === 'vencida' ? 'perigo' : ''}">
                     <div class="alerta-texto" onclick="abrirDetalhesLocacao('${id}')">
                         <strong>${esc(nomeProdutoDe(l))} · ${esc(nomeClienteDe(l))}</strong>
-                        <span class="bloco">${badge(sit.texto, sit.classe)} ${esc(local.endereco || 'Sem endereço')}</span>
+                        <span class="bloco">${badge(sit.texto, sit.classe)} ${htmlAtraso(l)} ${esc(local.endereco || 'Sem endereço')}</span>
                         ${htmlUltimoContato(l)}
                     </div>
                     <div class="alerta-acoes">

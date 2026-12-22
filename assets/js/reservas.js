@@ -306,6 +306,11 @@ function abrirFormReserva(reservaId, pre) {
             if (motivo) return toast(`${it.nome}: ${motivo}.`, 'erro');
         }
 
+        const vencidos = itens.filter(it => {
+            const l = locacaoAtivaDoProduto(it.produtoId);
+            return l && diasParaVencer(l) < 0;
+        });
+        if (vencidos.length && !confirm(`Atenção: ${vencidos.map(i => i.nome).join(', ')} já deveria ter voltado e ainda está com outro cliente. Reservar mesmo assim?`)) return;
         if (!existente && !confirmarCliente(cliente)) return;
 
         const id = existente ? existente.id : novoId();

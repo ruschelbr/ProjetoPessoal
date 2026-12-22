@@ -127,12 +127,7 @@ function montarAjusteDevolucao(container, loc, obterData, aoMudar, obterChaves) 
             }
         }
         if (data && diff > 0 && chaves.length) {
-            const periodos = periodosDe(loc);
-            const ult = periodos[periodos.length - 1];
-            const diasUlt = Math.max(1, diasEntre(ult.inicio, ult.fim));
-            const valorUlt = valorPeriodoDosItens(ult, loc, listaChaves);
-            const diaria = arred(listaChaves || !ult.valorDiario ? valorUlt / diasUlt : ult.valorDiario);
-            const extra = arred(diaria * diff);
+            const { diaria, valor: extra } = calcularAtraso(loc, data, chaves);
             if (extra > 0) {
                 html += `<button type="button" class="sugestao" data-t="acrescimo" data-v="${extra}" data-m="${diff} ${plural(diff, 'dia')} de atraso">
                     Cobrar ${diff} ${plural(diff, 'dia')} de atraso pela diária (${dinheiro(diaria)}): <strong>+ ${dinheiro(extra)}</strong>

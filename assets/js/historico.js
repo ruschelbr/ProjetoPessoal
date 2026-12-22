@@ -12,7 +12,7 @@ const GRUPOS_HISTORICO = [
     ['reserva', 'Reservas', ['reserva', 'reserva_alterada', 'reserva_cancelada']],
     ['agenda', 'Agenda e contatos', ['agenda', 'contato', 'local']],
     ['manutencao', 'Manutenção', ['manutencao', 'manutencao_fim']],
-    ['correcao', 'Correções', ['pagamento_excluido', 'renovacao_removida', 'devolucao_desfeita']]
+    ['correcao', 'Correções', ['locacao_corrigida', 'locacao_cancelada', 'pagamento_excluido', 'renovacao_removida', 'devolucao_desfeita']]
 ];
 
 const filtrosHist = { grupo: 'todos', limite: 150 };
