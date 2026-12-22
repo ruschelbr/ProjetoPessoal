@@ -12,6 +12,7 @@ const GRUPOS_HISTORICO = [
     ['reserva', 'Reservas', ['reserva', 'reserva_alterada', 'reserva_cancelada']],
     ['agenda', 'Agenda e contatos', ['agenda', 'contato', 'local']],
     ['manutencao', 'Manutenção', ['manutencao', 'manutencao_fim']],
+    ['estoque', 'Estoque', ['estoque']],
     ['correcao', 'Correções', ['locacao_corrigida', 'locacao_cancelada', 'pagamento_excluido', 'renovacao_removida', 'devolucao_desfeita']]
 ];
 

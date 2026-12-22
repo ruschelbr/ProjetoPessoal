@@ -35,12 +35,12 @@ function renderClientes() {
     lista.innerHTML = '<div class="grid-cards">' + itens.map(c => {
         const ativas = dados.locacoes.filter(l => l.ativo && l.clienteId === c.id);
         const saldo = arred(dados.locacoes.filter(l => l.clienteId === c.id).reduce((s, l) => s + Math.max(0, saldoDe(l)), 0));
-        const comCliente = ativas.reduce((s, l) => s + itensAtivosDe(l).length, 0);
+        const comCliente = ativas.reduce((s, l) => s + itensAtivosDe(l).reduce((n, i) => n + pendenteDe(l, i), 0), 0);
         const atrasada = ativas.some(l => diasParaVencer(l) < 0);
         return `
             <button class="card-item" onclick="abrirDetalhesCliente('${esc(c.id)}')">
                 <div class="card-item-topo">
-                    <span class="card-item-cat">${ativas.length ? comCliente + ' ' + plural(comCliente, 'equipamento') : 'Sem locação'}</span>
+                    <span class="card-item-cat">${ativas.length ? comCliente + ' ' + plural(comCliente, 'item', 'itens') : 'Sem locação'}</span>
                     ${c.naoAlugar ? badge('Não alugar', 'perigo') : atrasada ? badge('Vencida', 'perigo') : ativas.length ? badge('Ativo', 'ok') : ''}
                 </div>
                 <strong class="card-item-titulo">${esc(c.nome)}</strong>

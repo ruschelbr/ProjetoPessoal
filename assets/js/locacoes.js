@@ -36,10 +36,13 @@ function produtoLivreAgora(p) {
    ========================================================= */
 
 function montarItensPreco(container, opcoes) {
+    /* Modo 'fechado': um valor so para tudo (estado.fechado), dividido por igual entre as linhas ao gravar */
     const estado = {
         modo: 'periodo',
-        itens: [] /* { chave, produtoId, nome, serie, valor (texto digitado), fixo } */
+        fechado: '',
+        itens: [] /* { chave, produtoId, nome, serie, qtd, valor (texto digitado), fixo } */
     };
+    let modoEscolhido = false;
     let contador = 0;
 
     container.innerHTML = `
@@ -48,10 +51,15 @@ function montarItensPreco(container, opcoes) {
                 <div class="chips" data-modo>
                     <button type="button" class="chip active" data-m="periodo">Valor do período</button>
                     <button type="button" class="chip" data-m="dia">Valor por dia</button>
+                    <button type="button" class="chip" data-m="fechado">Valor fechado</button>
                 </div>
                 <button type="button" class="btn btn-ghost btn-sm" data-igualar hidden>Mesmo valor para todos</button>
             </div>
             <div data-linhas></div>
+            <div class="item-preco item-fechado" data-fechado hidden>
+                <div class="item-preco-nome"><strong>Valor fechado de tudo</strong><small class="muted">Pelo período inteiro</small></div>
+                <div class="item-preco-valor"><input type="number" step="0.01" min="0" inputmode="decimal" placeholder="R$ total" data-valor-fechado></div>
+            </div>
         </div>`;
 
     const linhasEl = container.querySelector('[data-linhas]');
@@ -59,13 +67,50 @@ function montarItensPreco(container, opcoes) {
 
     function dias() { return opcoes.obterDias(); }
 
+    const fechadoEl = container.querySelector('[data-fechado]');
+    const campoFechado = container.querySelector('[data-valor-fechado]');
+    campoFechado.addEventListener('input', () => { estado.fechado = campoFechado.value; atualizarCalculos(); });
+
+    /* Divide o valor fechado; os centavos que sobram vao para a primeira linha */
+    function parteFechada(item) {
+        const total = arred(estado.fechado);
+        const n = estado.itens.length;
+        const parte = Math.floor(total * 100 / n + 1e-6) / 100;
+        return estado.itens[0] === item ? arred(total - parte * (n - 1)) : parte;
+    }
+
+    function trocarModo(modo) {
+        const d = dias();
+        const soma = arred(estado.itens.reduce((s, i) => s + valorPeriodo(i), 0));
+        if (modo === 'fechado') {
+            if (soma > 0) estado.fechado = soma.toFixed(2);
+        } else {
+            const eraFechado = estado.modo === 'fechado';
+            const temFechado = arred(estado.fechado) > 0;
+            const novos = estado.itens.map(item => {
+                const v = eraFechado ? (temFechado ? parteFechada(item) : NaN) : parseFloat(item.valor);
+                if (isNaN(v)) return '';
+                if (eraFechado) return modo === 'dia' && d > 0 ? arred(v / d).toFixed(2) : v.toFixed(2);
+                if (d <= 0) return item.valor;
+                return modo === 'dia' ? arred(v / d).toFixed(2) : arred(v * d).toFixed(2);
+            });
+            estado.itens.forEach((item, i) => { item.valor = novos[i]; });
+        }
+        estado.modo = modo;
+        campoFechado.value = estado.fechado;
+        container.querySelectorAll('[data-modo] .chip').forEach(c => c.classList.toggle('active', c.dataset.m === modo));
+        render();
+    }
+
     function valorPeriodo(item) {
+        if (estado.modo === 'fechado') return parteFechada(item);
         const v = parseFloat(item.valor);
         if (isNaN(v)) return 0;
         return estado.modo === 'dia' ? arred(v * Math.max(0, dias())) : arred(v);
     }
 
     function valorDia(item) {
+        if (estado.modo === 'fechado') return dias() > 0 ? arred(parteFechada(item) / dias()) : 0;
         const v = parseFloat(item.valor);
         if (isNaN(v)) return 0;
         const d = dias();
@@ -73,7 +118,9 @@ function montarItensPreco(container, opcoes) {
     }
 
     function render() {
-        igualarEl.hidden = estado.itens.length < 2;
+        const fechado = estado.modo === 'fechado';
+        igualarEl.hidden = estado.itens.length < 2 || fechado;
+        fechadoEl.hidden = !fechado || !estado.itens.length;
         if (!estado.itens.length) {
             linhasEl.innerHTML = `<p class="muted pad-sm">${esc(opcoes.textoVazio || 'Nenhum equipamento selecionado.')}</p>`;
             return;
@@ -81,11 +128,13 @@ function montarItensPreco(container, opcoes) {
         linhasEl.innerHTML = estado.itens.map(item => `
             <div class="item-preco" data-chave="${esc(item.chave)}">
                 <div class="item-preco-nome">
-                    <strong>${esc(item.nome)}</strong>
-                    <small class="muted">Série ${esc(item.serie || '—')}</small>
+                    <strong>${item.qtd !== undefined && item.fixo ? esc(item.qtd) + '× ' : ''}${esc(item.nome)}</strong>
+                    ${item.qtd === undefined ? `<small class="muted">Série ${esc(item.serie || '—')}</small>` : item.fixo ? '' : `
+                    <label class="item-qtd">Quantidade <input type="number" min="1" step="1" inputmode="numeric" value="${esc(item.qtd)}" data-quantos></label>
+                    <small data-livres></small>`}
                 </div>
                 <div class="item-preco-valor">
-                    <input type="number" step="0.01" min="0" inputmode="decimal" placeholder="${estado.modo === 'dia' ? 'R$/dia' : 'R$ período'}" value="${esc(item.valor)}" data-valor>
+                    <input type="number" step="0.01" min="0" inputmode="decimal" placeholder="${estado.modo === 'dia' ? 'R$/dia' : 'R$ período'}" value="${esc(item.valor)}" data-valor${fechado ? ' hidden disabled' : ''}>
                     <small class="muted" data-calc></small>
                 </div>
                 ${item.fixo ? '<span></span>' : `<button type="button" class="icon-btn" title="Remover" data-remover>&times;</button>`}
@@ -97,7 +146,14 @@ function montarItensPreco(container, opcoes) {
         linhasEl.querySelectorAll('.item-preco').forEach(linha => {
             const item = estado.itens.find(i => i.chave === linha.dataset.chave);
             if (!item) return;
+            const livresEl = linha.querySelector('[data-livres]');
+            if (livresEl && opcoes.livres) {
+                const livres = opcoes.livres(item.produtoId);
+                livresEl.textContent = `${Math.max(0, livres)} ${plural(livres, 'livre')} nestas datas`;
+                livresEl.className = Number(item.qtd) > livres ? 'texto-perigo' : 'muted';
+            }
             const calc = linha.querySelector('[data-calc]');
+            if (estado.modo === 'fechado') { calc.textContent = ''; return; }
             if (item.valor === '' || isNaN(parseFloat(item.valor))) { calc.textContent = ''; return; }
             calc.textContent = estado.modo === 'dia'
                 ? `= ${dinheiro(valorPeriodo(item))} no período`
@@ -108,9 +164,9 @@ function montarItensPreco(container, opcoes) {
 
     linhasEl.addEventListener('input', e => {
         const linha = e.target.closest('.item-preco');
-        if (!linha || !e.target.matches('[data-valor]')) return;
+        if (!linha || !e.target.matches('[data-valor], [data-quantos]')) return;
         const item = estado.itens.find(i => i.chave === linha.dataset.chave);
-        if (item) item.valor = e.target.value;
+        if (item) item[e.target.matches('[data-quantos]') ? 'qtd' : 'valor'] = e.target.value;
         atualizarCalculos();
     });
     linhasEl.addEventListener('click', e => {
@@ -122,16 +178,8 @@ function montarItensPreco(container, opcoes) {
     container.querySelector('[data-modo]').addEventListener('click', e => {
         const b = e.target.closest('[data-m]');
         if (!b || b.dataset.m === estado.modo) return;
-        /* Converte os valores ja digitados para o novo modo */
-        const d = dias();
-        estado.itens.forEach(item => {
-            const v = parseFloat(item.valor);
-            if (isNaN(v) || d <= 0) return;
-            item.valor = b.dataset.m === 'dia' ? arred(v / d).toFixed(2) : arred(v * d).toFixed(2);
-        });
-        estado.modo = b.dataset.m;
-        container.querySelectorAll('[data-modo] .chip').forEach(c => c.classList.toggle('active', c === b));
-        render();
+        modoEscolhido = true;
+        trocarModo(b.dataset.m); /* converte os valores ja digitados */
     });
     igualarEl.addEventListener('click', () => {
         const primeiro = estado.itens.find(i => i.valor !== '' && !isNaN(parseFloat(i.valor)));
@@ -141,7 +189,7 @@ function montarItensPreco(container, opcoes) {
     });
 
     const api = {
-        adicionar(produto, valorInicial, chave, fixo) {
+        adicionar(produto, valorInicial, chave, fixo, qtd) {
             if (estado.itens.some(i => i.produtoId === produto.id)) return;
             estado.itens.push({
                 chave: chave || 'i' + (Date.now().toString(36)) + (contador++),
@@ -149,9 +197,14 @@ function montarItensPreco(container, opcoes) {
                 nome: produto.nome,
                 serie: produto.serie || '',
                 valor: valorInicial !== undefined && valorInicial !== null && valorInicial !== '' ? arred(valorInicial).toFixed(2) : '',
+                qtd: ehPorQuantidade(produto) || qtd ? String(qtd || '') : undefined,
                 fixo: !!fixo
             });
-            render();
+            /* Cadeiras, mesas...: o normal e combinar um valor fechado */
+            if (ehPorQuantidade(produto) && !modoEscolhido && !fixo && estado.itens.every(i => i.valor === '')) trocarModo('fechado');
+            else render();
+            const quantos = linhasEl.querySelectorAll('[data-quantos]');
+            if (ehPorQuantidade(produto) && !qtd && quantos.length) return quantos[quantos.length - 1].focus();
             const inputs = linhasEl.querySelectorAll('[data-valor]');
             if (!fixo && inputs.length && valorInicial === undefined) inputs[inputs.length - 1].focus();
         },
@@ -164,15 +217,31 @@ function montarItensPreco(container, opcoes) {
         quantidade() { return estado.itens.length; },
         recalcular() { atualizarCalculos(); },
         modo() { return estado.modo; },
-        total() { return arred(estado.itens.reduce((s, i) => s + valorPeriodo(i), 0)); },
+        tipoPreco() { return { dia: 'diaria', periodo: 'total', fechado: 'fechado' }[estado.modo]; },
+        definirFechado(total) {
+            modoEscolhido = true;
+            trocarModo('fechado');
+            estado.fechado = arred(total) > 0 ? arred(total).toFixed(2) : '';
+            campoFechado.value = estado.fechado;
+            atualizarCalculos();
+        },
+        quantos(produtoId) {
+            const i = estado.itens.find(x => x.produtoId === produtoId);
+            return i ? Number(i.qtd) || 0 : 0;
+        },
+        /* Itens por quantidade sem um numero inteiro valido */
+        semQuantidade() { return estado.itens.filter(i => i.qtd !== undefined && !(inteiro(i.qtd) > 0)); },
+        total() { return estado.modo === 'fechado' ? (estado.itens.length ? arred(estado.fechado) : 0) : arred(estado.itens.reduce((s, i) => s + valorPeriodo(i), 0)); },
         /* Itens que faltam valor */
-        semValor() { return estado.itens.filter(i => !(valorPeriodo(i) > 0)); },
+        semValor() { return estado.modo === 'fechado' ? (arred(estado.fechado) > 0 ? [] : [{ nome: 'todos os itens (valor fechado)' }]) : estado.itens.filter(i => !(valorPeriodo(i) > 0)); },
         ler() {
             return estado.itens.map(i => ({
                 chave: i.chave,
                 produtoId: i.produtoId,
                 nome: i.nome,
+                rotulo: (i.qtd ? i.qtd + '× ' : '') + i.nome,
                 serie: i.serie,
+                qtd: i.qtd === undefined ? null : Number(i.qtd),
                 valor: valorPeriodo(i),
                 valorDiario: valorDia(i)
             }));
@@ -189,7 +258,7 @@ function montarSeletorEquip(container, opcoes) {
             <div class="seletor-filtros">
                 <select data-cat>
                     <option value="">Todas as categorias</option>
-                    ${opcoesSelect(Object.keys(CATEGORIAS))}
+                    ${opcoesSelect([...Object.keys(CATEGORIAS), CATEGORIA_QUANTIDADE])}
                 </select>
                 <input type="search" data-busca placeholder="Buscar equipamento..." autocomplete="off">
             </div>
@@ -218,7 +287,7 @@ function montarSeletorEquip(container, opcoes) {
             return `
                 <button type="button" class="item-escolha${sel ? ' selecionado' : ''}${bloqueio && !sel ? ' bloqueado' : ''}" data-id="${esc(p.id)}"${bloqueio && !sel ? ' disabled' : ''}>
                     <span class="item-titulo">${sel ? '✓ ' : ''}${esc(p.nome)}</span>
-                    <span class="item-sub">${esc(labelCategoria(p))} · Série ${esc(p.serie)}${resumoSpecs(p) ? ' · ' + esc(resumoSpecs(p)) : p.categoria === 'Notebooks' && p.temPlacaVideo ? ' · GPU' : ''}${bloqueio ? ` · <span class="texto-alerta">${esc(bloqueio)}</span>` : ''}</span>
+                    <span class="item-sub">${ehPorQuantidade(p) ? `${Math.max(0, opcoes.livres(p.id))} livres nestas datas` : `${esc(labelCategoria(p))} · Série ${esc(p.serie)}`}${resumoSpecs(p) ? ' · ' + esc(resumoSpecs(p)) : p.categoria === 'Notebooks' && p.temPlacaVideo ? ' · GPU' : ''}${bloqueio ? ` · <span class="texto-alerta">${esc(bloqueio)}</span>` : ''}</span>
                 </button>`;
         }).join('');
     }
@@ -354,7 +423,9 @@ function novaLocacao(pre) {
     let manterReserva = true;
 
     /* Motivo pelo qual um equipamento nao pode sair nestas datas (ou ''). */
-    function bloqueio(p) {
+    const livres = id => livresParaSair(id, campoInicio.value, campoFim.value, { reservaId: pre.reservaId });
+    function bloqueio(p, qtd) {
+        if (ehPorQuantidade(p)) return motivoFalta(livres(p.id), qtd || 1);
         if (p.manutencao) return 'em manutenção';
         if (!produtoLivreAgora(p)) {
             const l = locacaoAtivaDoProduto(p.id);
@@ -369,6 +440,7 @@ function novaLocacao(pre) {
 
     const itensCtl = montarItensPreco(form.querySelector('[data-itens]'), {
         obterDias,
+        livres,
         textoVazio: 'Selecione os equipamentos acima.',
         aoMudar: () => atualizarResumo(),
         aoRemover: () => seletor && seletor.render()
@@ -378,7 +450,8 @@ function novaLocacao(pre) {
     seletor = montarSeletorEquip(form.querySelector('[data-seletor]'), {
         categoriaInicial: pre.produtoId && produtoPorId(pre.produtoId) ? produtoPorId(pre.produtoId).categoria : '',
         selecionado: id => itensCtl.tem(id),
-        bloqueio,
+        bloqueio: p => bloqueio(p),
+        livres,
         mostrarBloqueados: true,
         alternar: id => {
             if (itensCtl.tem(id)) itensCtl.remover(id);
@@ -393,8 +466,9 @@ function novaLocacao(pre) {
     /* Itens vindos de uma reserva (com o valor combinado, se houver) */
     (pre.itens || []).forEach(it => {
         const p = produtoPorId(it.produtoId);
-        if (p && !bloqueio(p)) itensCtl.adicionar(p, it.valor > 0 ? it.valor : null);
+        if (p && !bloqueio(p)) itensCtl.adicionar(p, it.valor > 0 ? it.valor : null, null, false, it.qtd ? Math.min(it.qtd, livres(p.id)) : null);
     });
+    if (pre.precoFechado) itensCtl.definirFechado((pre.itens || []).filter(it => itensCtl.tem(it.produtoId)).reduce((s, it) => s + (it.valor || 0), 0));
     if (pre.itens) seletor.render();
 
     function taxaEntrega() {
@@ -404,7 +478,12 @@ function novaLocacao(pre) {
     /* Itens da reserva que nao estao indo nesta retirada */
     function restantesDaReserva() {
         const r = reserva ? reservaPorId(reserva.id) : null;
-        return r ? itensDe(r).filter(i => !itensCtl.tem(i.produtoId)) : [];
+        if (!r) return [];
+        return itensDe(r).map(i => {
+            if (!itensCtl.tem(i.produtoId)) return i;
+            const falta = i.qtd ? i.qtd - itensCtl.quantos(i.produtoId) : 0;
+            return falta > 0 ? { ...i, qtd: falta, qtdReservada: i.qtd } : null;
+        }).filter(Boolean);
     }
     function mostrarRestantes() {
         const el = form.querySelector('[data-restantes]');
@@ -429,7 +508,7 @@ function novaLocacao(pre) {
         const taxa = taxaEntrega();
         const n = itensCtl.quantidade();
         resumoEl.innerHTML = `${dias} ${plural(dias, 'dia')}` +
-            (n ? ` · ${n} ${plural(n, 'equipamento')}` : '') +
+            (n ? ` · ${n} ${plural(n, 'item', 'itens')}` : '') +
             (subtotal > 0 ? ` · ${dinheiro(subtotal)}` : '') +
             (taxa > 0 ? ` + entrega ${dinheiro(taxa)}` : '') +
             (subtotal + taxa > 0 ? ` · Total <strong>${dinheiro(subtotal + taxa)}</strong>` : '') +
@@ -478,10 +557,12 @@ function novaLocacao(pre) {
         if (!cliente) return toast('Selecione o cliente.', 'erro');
         if (dias <= 0) return toast('A data de devolução precisa ser depois do início.', 'erro');
         if (!itens.length) return toast('Selecione pelo menos um equipamento.', 'erro');
+        const semQtd = itensCtl.semQuantidade();
+        if (semQtd.length) return toast(`Informe a quantidade de: ${semQtd.map(i => i.nome).join(', ')}.`, 'erro');
         const semValor = itensCtl.semValor();
         if (semValor.length) return toast(`Informe o valor de: ${semValor.map(i => i.nome).join(', ')}.`, 'erro');
         for (const it of itens) {
-            const motivo = bloqueio(produtoPorId(it.produtoId) || { id: it.produtoId, disponivel: false });
+            const motivo = bloqueio(produtoPorId(it.produtoId) || { id: it.produtoId, disponivel: false }, it.qtd);
             if (motivo) return toast(`${it.nome}: ${motivo}.`, 'erro');
         }
         const enderecoUso = form.enderecoUso.value.trim();
@@ -505,14 +586,14 @@ function novaLocacao(pre) {
             fim: campoFim.value,
             valor: total,
             valorDiario: arred(total / dias),
-            tipoPreco: itensCtl.modo() === 'dia' ? 'diaria' : 'total',
+            tipoPreco: itensCtl.tipoPreco(),
             itens: {},
             criadoEm: Date.now()
         };
         const itensObj = {};
         itens.forEach((it, ordem) => {
             periodo.itens[it.chave] = it.valor;
-            itensObj[it.chave] = { produtoId: it.produtoId, nome: it.nome, serie: it.serie || '', devolucaoId: null, ordem };
+            itensObj[it.chave] = { produtoId: it.produtoId, nome: it.nome, serie: it.serie || '', qtd: it.qtd, devolucaoId: null, ordem };
         });
 
         const locacao = {
@@ -570,7 +651,7 @@ function novaLocacao(pre) {
 
         const atualizacoes = { ['locacoes/' + id]: locacao };
         let avisoRestantes = '';
-        itens.forEach(it => {
+        itens.filter(it => !it.qtd).forEach(it => {
             atualizacoes['produtos/' + it.produtoId + '/disponivel'] = false;
             atualizacoes['produtos/' + it.produtoId + '/locacaoId'] = id;
         });
@@ -580,7 +661,13 @@ function novaLocacao(pre) {
             if (restantes.length && manterReserva) {
                 /* A reserva continua ativa so com o que ficou. O sinal ja foi para a locacao. */
                 itensDe(reservaPorId(pre.reservaId)).forEach(i => {
-                    if (!restantes.some(x => x.chave === i.chave)) atualizacoes[base + 'itens/' + i.chave] = null;
+                    const resto = restantes.find(x => x.chave === i.chave);
+                    if (!resto) atualizacoes[base + 'itens/' + i.chave] = null;
+                    else if (resto.qtdReservada) {
+                        /* Levou so uma parte: fica reservado o que falta, valendo o que ainda nao foi cobrado */
+                        atualizacoes[base + 'itens/' + i.chave + '/qtd'] = resto.qtd;
+                        atualizacoes[base + 'itens/' + i.chave + '/valor'] = Math.max(0, arred((Number(i.valor) || 0) - itens.find(x => x.produtoId === i.produtoId).valor));
+                    }
                 });
                 atualizacoes[base + 'pagamentos'] = null;
                 atualizacoes[base + 'retiradas/' + id] = Date.now();
@@ -596,7 +683,8 @@ function novaLocacao(pre) {
             data: periodo.inicio,
             valor: arred(total + taxa),
             detalhe: `Preço 1: ${fmtData(periodo.inicio)} → ${fmtData(periodo.fim)} · ` +
-                itens.map(i => `${i.nome} (${dinheiro(i.valor)})`).join(', ') +
+                itens.map(i => i.rotulo + (periodo.tipoPreco === 'fechado' ? '' : ` (${dinheiro(i.valor)})`)).join(', ') +
+                (periodo.tipoPreco === 'fechado' ? ` · valor fechado ${dinheiro(total)}` : '') +
                 (taxa > 0 ? ` · entrega ${dinheiro(taxa)}${locacao.taxaEntrega.endereco ? ' em ' + locacao.taxaEntrega.endereco : ''}` : '') +
                 (pre.reservaId ? ' · retirada da reserva' + avisoRestantes : '')
         });
@@ -628,7 +716,8 @@ function htmlPeriodos(loc) {
     periodos.forEach((p, i) => {
         const dias = diasEntre(p.inicio, p.fim);
         let detalheItens = '';
-        if (varios && p.itens) {
+        if (p.tipoPreco === 'fechado') detalheItens = '<div class="periodo-itens"><span>Valor fechado</span></div>';
+        else if (varios && p.itens) {
             detalheItens = '<div class="periodo-itens">' + itens
                 .filter(it => p.itens[it.chave] !== undefined)
                 .map(it => `<span>${esc(nomeItem(it))} <strong>${dinheiro(p.itens[it.chave])}</strong></span>`).join('') + '</div>';
@@ -655,6 +744,14 @@ function htmlPeriodos(loc) {
                     <span class="periodo-num">Retirada</span>
                     <span class="periodo-datas">${esc(d.taxaRetirada.endereco || 'Taxa de retirada')} <small class="muted">(${fmtData(d.data)})</small></span>
                     <strong class="periodo-valor">${dinheiro(d.taxaRetirada.valor)}</strong>
+                </div>`;
+        }
+        if (d.cobrancaPerda && Number(d.cobrancaPerda.valor) > 0) {
+            html += `
+                <div class="periodo periodo-ajuste">
+                    <span class="periodo-num">Perda/quebra</span>
+                    <span class="periodo-datas">${esc(d.cobrancaPerda.detalhe || '')} <small class="muted">(${fmtData(d.data)})</small></span>
+                    <strong class="periodo-valor">+ ${dinheiro(d.cobrancaPerda.valor)}</strong>
                 </div>`;
         }
         const ajuste = arred(d.ajuste);
@@ -704,13 +801,13 @@ function htmlItensLocacao(loc) {
         const dev = it.devolucaoId ? devs.find(d => d.id === it.devolucaoId) : null;
         const cond = dev && dev.condicoes ? dev.condicoes[it.chave] : '';
         const status = loc.cancelada ? badge('Cancelado', 'neutro') : !it.devolucaoId
-            ? badge('Com o cliente', 'info')
+            ? badge(it.qtd ? pendenteDe(loc, it) + ' com o cliente' : 'Com o cliente', 'info')
             : badge('Devolvido' + (dev ? ' ' + fmtDataCurta(dev.data) : ''), cond === 'Danificado' ? 'perigo' : cond === 'Pequenos danos' ? 'alerta' : 'ok');
         return `
             <div class="periodo">
-                <span class="periodo-num">${p ? esc(p.categoria || 'Item') : 'Item'}</span>
-                <span class="periodo-datas">${esc(nomeItem(it))} <small class="muted">· Série ${esc(it.serie || (p && p.serie) || '—')}${cond ? ' · ' + esc(cond) : ''}</small></span>
-                <span class="periodo-valor">${!it.devolucaoId && itens.length > 1 ? `<small class="muted">${dinheiro(valorItemNoPeriodo(ultimo, it.chave, loc))}</small> ` : ''}${status}</span>
+                <span class="periodo-num">${p && !it.qtd ? esc(p.categoria || 'Item') : 'Item'}</span>
+                <span class="periodo-datas">${esc(nomeItem(it))} <small class="muted">${it.qtd ? '' : '· ' + esc(textoSerie({ serie: it.serie || (p && p.serie) }))}${cond ? ' · ' + esc(cond) : ''}</small></span>
+                <span class="periodo-valor">${!it.devolucaoId && itens.length > 1 && ultimo.tipoPreco !== 'fechado' ? `<small class="muted">${dinheiro(valorItemNoPeriodo(ultimo, it.chave, loc))}</small> ` : ''}${status}</span>
             </div>`;
     }).join('') + '</div>';
 }
@@ -731,7 +828,8 @@ function htmlDevolucoes(loc) {
     return `<h3 class="secao-titulo">${devs.length > 1 ? 'Devoluções' : 'Devolução'}</h3>` + devs.map(d => {
         const nomes = d.itens.map(ch => {
             const it = itens.find(i => i.chave === ch);
-            return it ? nomeItem(it) : ch;
+            const q = (d.quantidades || {})[ch];
+            return it ? (q ? `${nomeBase(it)}: ${textoQuantidades(q)}` : nomeItem(it)) : ch;
         });
         return `
             <div class="dev-bloco">
@@ -739,7 +837,7 @@ function htmlDevolucoes(loc) {
                     <strong>${fmtData(d.data)}</strong>
                     ${d === ultima && ehAdmin() ? `<button class="btn btn-ghost btn-sm" onclick="desfazerDevolucao('${esc(loc.id)}','${esc(d.id)}')">Desfazer</button>` : ''}
                 </div>
-                <div class="muted">${itens.length > 1 ? esc(nomes.join(', ')) + ' · ' : condicaoUnica(d)}Recebido por ${esc(d.recebidoPor || '—')}${d.observacao ? ' · ' + esc(d.observacao) : ''}</div>
+                <div class="muted">${itens.length > 1 || d.quantidades ? esc(nomes.join(', ')) + ' · ' : condicaoUnica(d)}Recebido por ${esc(d.recebidoPor || '—')}${d.observacao ? ' · ' + esc(d.observacao) : ''}</div>
             </div>`;
     }).join('');
 }
@@ -761,7 +859,7 @@ function abrirDetalhesLocacao(locacaoId) {
             const local = localDe(loc);
             const atraso = atrasoDe(loc);
             modal.definirTitulo(nomeProdutoDe(loc));
-            const produtoUnico = itens.length === 1 ? produtoPorId(itens[0].produtoId) : null;
+            const produtoUnico = itens.length === 1 && !itens[0].qtd ? produtoPorId(itens[0].produtoId) : null;
 
             modal.corpo.innerHTML = `
                 <div class="det-topo">
@@ -786,7 +884,7 @@ function abrirDetalhesLocacao(locacaoId) {
                 ${htmlAgendaLocacao(loc)}
                 ${htmlContatosLocacao(loc)}
 
-                ${itens.length > 1 ? `<h3 class="secao-titulo">Equipamentos (${itens.length})</h3>${htmlItensLocacao(loc)}` : ''}
+                ${itens.length > 1 || itens[0].qtd ? `<h3 class="secao-titulo">${itens.some(i => i.qtd) ? 'Itens' : 'Equipamentos'} (${itens.length})</h3>${htmlItensLocacao(loc)}` : ''}
 
                 <h3 class="secao-titulo">Períodos e valores</h3>
                 ${htmlPeriodos(loc)}
@@ -865,14 +963,14 @@ function abrirDevolucao(locacaoId, tarefaId) {
     /* Aberta pela agenda ("Buscado"): ja vem marcado que fomos buscar */
     const busca = tarefaId ? tarefasDe(loc).find(t => t.id === tarefaId) : null;
 
-    const linhasItens = ativos.map(it => `
+    const linhasItens = ativos.map(it => it.qtd ? htmlLinhaDevolucaoQtd(loc, it) : `
         <div class="dev-item">
             <label class="check">${varios ? `<input type="checkbox" name="item" value="${esc(it.chave)}" checked>` : ''} <span><strong>${esc(nomeItem(it))}</strong> <small class="muted">· Série ${esc(it.serie || '—')}</small></span></label>
             <select name="cond_${esc(it.chave)}">${opcoesSelect(CONDICOES, 'Perfeito')}</select>
         </div>`).join('');
 
     const modal = abrirModal({
-        titulo: varios ? 'Devolver equipamentos' : 'Devolver equipamento',
+        titulo: ativos.some(i => i.qtd) ? 'Devolver itens' : varios ? 'Devolver equipamentos' : 'Devolver equipamento',
         corpo: `
             <form class="form" novalidate>
                 <div class="det-topo">
@@ -882,9 +980,9 @@ function abrirDevolucao(locacaoId, tarefaId) {
                     </div>
                 </div>
                 <div class="field">
-                    <label>${varios ? 'Itens devolvidos agora e condição de cada um *' : 'Condição do equipamento *'}</label>
+                    <label>${varios ? 'Itens devolvidos agora e condição de cada um *' : ativos[0].qtd ? 'Quantas voltaram *' : 'Condição do equipamento *'}</label>
                     <div class="dev-itens">${linhasItens}</div>
-                    ${varios ? '<p class="hint" style="margin:6px 0 0">Desmarque os itens que continuam com o cliente.</p>' : ''}
+                    ${varios && ativos.some(i => !i.qtd) ? '<p class="hint" style="margin:6px 0 0">Desmarque os itens que continuam com o cliente.</p>' : ''}
                 </div>
                 <div class="form-grid">
                     <div class="field">
@@ -910,6 +1008,7 @@ function abrirDevolucao(locacaoId, tarefaId) {
                         </div>
                     </div>
                 </div>
+                <div data-perda></div>
                 <div data-ajuste></div>
                 <div data-manutencao></div>
                 <div class="field">
@@ -928,33 +1027,43 @@ function abrirDevolucao(locacaoId, tarefaId) {
     const avisoEl = form.querySelector('[data-aviso-prazo]');
     const resumoEl = form.querySelector('[data-resumo-devolucao]');
 
+    const quantidades = () => lerQuantidades(form, loc).quantidades;
     function chavesSelecionadas() {
-        if (!varios) return ativos.map(i => i.chave);
-        return [...form.querySelectorAll('[name=item]:checked')].map(c => c.value);
+        const comSerie = varios ? [...form.querySelectorAll('[name=item]:checked')].map(c => c.value) : ativos.filter(i => !i.qtd).map(i => i.chave);
+        return [...comSerie, ...Object.keys(quantidades())];
+    }
+    /* Itens que continuam (inteiros ou em parte) com o cliente depois desta devolucao */
+    function queContinuam() {
+        const chaves = chavesSelecionadas();
+        const q = quantidades();
+        return ativos.filter(i => !chaves.includes(i.chave) || (i.qtd && somaDevolvida(q[i.chave]) < pendenteDe(loc, i)));
     }
     function taxaDaRetirada() {
         return form.comRetirada.checked ? arred(form.taxaRetirada.value) : 0;
     }
 
     const ajusteCtl = typeof montarAjusteDevolucao === 'function'
-        ? montarAjusteDevolucao(form.querySelector('[data-ajuste]'), loc, () => form.data.value, atualizar, chavesSelecionadas)
+        ? montarAjusteDevolucao(form.querySelector('[data-ajuste]'), loc, () => form.data.value, atualizar, chavesSelecionadas, quantidades)
         : null;
     const manutCtl = typeof montarManutencaoNaDevolucao === 'function'
         ? montarManutencaoNaDevolucao(form.querySelector('[data-manutencao]'), loc, form, chavesSelecionadas)
         : null;
 
+    const perdaCtl = montarCobrancaPerda(form.querySelector('[data-perda]'), loc, quantidades, () => atualizar());
+
     function atualizar() {
+        perdaCtl.atualizar();
         const diff = diasEntre(fimAtual(loc), form.data.value);
         if (diff < 0) avisoEl.innerHTML = `Devolução <strong>${-diff} ${plural(-diff, 'dia')} antes</strong> do previsto.`;
         else if (diff > 0) avisoEl.innerHTML = `<span class="texto-perigo">Devolução <strong>${diff} ${plural(diff, 'dia')} depois</strong> do previsto.</span>`;
         else avisoEl.textContent = 'Devolução na data prevista.';
 
         const ajuste = ajusteCtl ? ajusteCtl.valor() : 0;
-        const total = arred(totalDevido(loc) + taxaDaRetirada() + ajuste);
+        const total = arred(totalDevido(loc) + taxaDaRetirada() + perdaCtl.valor() + ajuste);
         const saldo = arred(total - totalPago(loc));
-        const restantes = ativos.length - chavesSelecionadas().length;
+        const restantes = queContinuam().length;
         resumoEl.innerHTML = `
-            ${varios && restantes > 0 ? `<p class="hint">${restantes} ${plural(restantes, 'item', 'itens')} ${restantes === 1 ? 'continua' : 'continuam'} com o cliente e a locação segue ativa.</p>` : ''}
+            ${restantes > 0 ? `<p class="hint">${varios ? `${restantes} ${plural(restantes, 'item', 'itens')} ${restantes === 1 ? 'continua' : 'continuam'}` : 'Uma parte continua'} com o cliente e a locação segue ativa.</p>` : ''}
             <div class="resumo-fin">
                 <div><span>Total da locação</span><strong>${dinheiro(total)}</strong></div>
                 <div><span>Pago</span><strong class="texto-ok">${dinheiro(totalPago(loc))}</strong></div>
@@ -969,6 +1078,11 @@ function abrirDevolucao(locacaoId, tarefaId) {
     });
     form.taxaRetirada.addEventListener('input', atualizar);
     form.data.addEventListener('change', () => { if (ajusteCtl) ajusteCtl.atualizarSugestoes(); atualizar(); });
+    form.addEventListener('input', e => {
+        if (!e.target.dataset.qtd) return;
+        if (ajusteCtl) ajusteCtl.atualizarSugestoes();
+        atualizar();
+    });
     form.addEventListener('change', e => {
         if (e.target.name === 'item' || (e.target.name || '').startsWith('cond_')) {
             if (ajusteCtl) ajusteCtl.atualizarSugestoes();
@@ -982,9 +1096,11 @@ function abrirDevolucao(locacaoId, tarefaId) {
         e.preventDefault();
         const atual = locacaoPorId(locacaoId);
         if (!atual || !atual.ativo) return toast('Esta locação já foi devolvida.', 'erro');
+        const lido = lerQuantidades(form, atual);
+        if (lido.invalido) return toast(lido.invalido, 'erro');
         const chaves = chavesSelecionadas();
         const ativosAgora = itensAtivosDe(atual).map(i => i.chave);
-        if (!chaves.length) return toast('Marque pelo menos um item para devolver.', 'erro');
+        if (!chaves.length) return toast(varios ? 'Marque pelo menos um item para devolver.' : 'Informe quantas voltaram.', 'erro');
         if (chaves.some(c => !ativosAgora.includes(c))) return toast('Algum item já foi devolvido. Feche e abra de novo.', 'erro');
         if (!form.data.value) return toast('Informe a data da devolução.', 'erro');
         if (form.data.value > hojeISO()) return toast('A data da devolução não pode ser no futuro.', 'erro');
@@ -994,19 +1110,26 @@ function abrirDevolucao(locacaoId, tarefaId) {
         const motivo = ajusteCtl ? ajusteCtl.motivo() : '';
         const taxaRet = taxaDaRetirada();
         if (taxaRet < 0) return toast('Taxa de retirada inválida.', 'erro');
-        if (totalDevido(atual) + taxaRet + ajuste < 0) return toast('O desconto não pode ser maior que o valor contratado.', 'erro');
+        const perda = perdaCtl.valor();
+        if (perda < 0) return toast('Cobrança por perda inválida.', 'erro');
+        if (totalDevido(atual) + taxaRet + perda + ajuste < 0) return toast('O desconto não pode ser maior que o valor contratado.', 'erro');
         const recebidoPor = form.recebidoPor.value.trim();
         if (!recebidoPor) return toast('Informe quem recebeu o equipamento.', 'erro');
         if (form.comRetirada.checked && !taxaRet && !confirm('Busca sem taxa. Confirmar que não vai cobrar pela retirada?')) return;
 
+        if (perdaCtl.houve() && !perda && !confirm('Confirmar que não vai cobrar pela perda ou quebra?')) return;
+
         const devId = novoId();
+        const qtds = lido.quantidades;
         const condicoes = {};
-        chaves.forEach(c => { condicoes[c] = form['cond_' + c].value; });
+        chaves.filter(c => !qtds[c]).forEach(c => { condicoes[c] = form['cond_' + c].value; });
         const devolucao = {
             id: devId,
             data: form.data.value,
             itens: chaves,
             condicoes,
+            quantidades: Object.keys(qtds).length ? qtds : null,
+            cobrancaPerda: perda > 0 ? { valor: perda, detalhe: perdaCtl.detalhe() } : null,
             recebidoPor,
             observacao: form.observacao.value.trim(),
             ajuste,
@@ -1018,7 +1141,9 @@ function abrirDevolucao(locacaoId, tarefaId) {
 
         const base = 'locacoes/' + locacaoId + '/';
         const itensObj = itensParaGravar(atual);
-        chaves.forEach(c => { itensObj[c].devolucaoId = devId; });
+        /* Item por quantidade so conta como devolvido quando nao falta nenhum */
+        itensDe(atual).filter(i => chaves.includes(i.chave) && (!i.qtd || somaDevolvida(qtds[i.chave]) === pendenteDe(atual, i)))
+            .forEach(i => { itensObj[i.chave].devolucaoId = devId; });
         const encerra = Object.values(itensObj).every(i => i.devolucaoId);
 
         const atualizacoes = {
@@ -1044,6 +1169,13 @@ function abrirDevolucao(locacaoId, tarefaId) {
         const paraManutencao = manutCtl ? manutCtl.selecionados() : [];
         itensDe(atual).filter(i => chaves.includes(i.chave)).forEach(i => {
             const produto = produtoPorId(i.produtoId);
+            if (i.qtd) {
+                /* Quebradas ficam no estoque como defeito; perdidas saem do total */
+                const q = qtds[i.chave];
+                if (produto && q.defeito) atualizacoes['produtos/' + produto.id + '/defeito'] = somarNoServidor(q.defeito);
+                if (produto && q.perdidas) atualizacoes['produtos/' + produto.id + '/quantidade'] = somarNoServidor(-q.perdidas);
+                return;
+            }
             if (!produto || (produto.locacaoId && produto.locacaoId !== locacaoId)) return;
             atualizacoes['produtos/' + produto.id + '/locacaoId'] = null;
             atualizacoes['produtos/' + produto.id + '/disponivel'] = true;
@@ -1054,8 +1186,9 @@ function abrirDevolucao(locacaoId, tarefaId) {
             }
         });
 
-        const nomes = itensDe(atual).filter(i => chaves.includes(i.chave)).map(i => nomeItem(i) + ' (' + condicoes[i.chave] + ')');
-        const partesDetalhe = [(varios ? (encerra ? 'Devolução final: ' : 'Devolução parcial: ') : 'Condição: ') + (varios ? nomes.join(', ') : condicoes[chaves[0]])];
+        const nomes = itensDe(atual).filter(i => chaves.includes(i.chave)).map(i => qtds[i.chave] ? `${nomeBase(i)}: ${textoQuantidades(qtds[i.chave])}` : nomeItem(i) + ' (' + condicoes[i.chave] + ')');
+        const partesDetalhe = [varios || qtds[chaves[0]] ? (encerra ? 'Devolução final: ' : 'Devolução parcial: ') + nomes.join(', ') : 'Condição: ' + condicoes[chaves[0]]];
+        if (perda > 0) partesDetalhe.push('cobrança por perda/quebra ' + dinheiro(perda));
         if (taxaRet > 0) partesDetalhe.push('retirada ' + dinheiro(taxaRet) + (devolucao.taxaRetirada.endereco ? ' em ' + devolucao.taxaRetirada.endereco : ''));
         if (ajuste) partesDetalhe.push((ajuste < 0 ? 'desconto ' : 'acréscimo ') + dinheiro(Math.abs(ajuste)) + (motivo ? ' (' + motivo + ')' : ''));
         if (paraManutencao.length) partesDetalhe.push('enviado para manutenção');

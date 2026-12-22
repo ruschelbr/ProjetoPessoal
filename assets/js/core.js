@@ -209,7 +209,12 @@ function itensAtivosDe(loc) {
     return itensDe(loc).filter(i => !i.devolucaoId);
 }
 
+/* Nome para mostrar: "50× Cadeira" nos itens por quantidade. */
 function nomeItem(item) {
+    return (item.qtd ? item.qtd + '× ' : '') + nomeBase(item);
+}
+
+function nomeBase(item) {
     const p = produtoPorId(item.produtoId);
     return p ? p.nome : (item.nome || 'Equipamento removido');
 }
@@ -220,8 +225,9 @@ function itensParaGravar(loc) {
     itensDe(loc).forEach((i, ordem) => {
         saida[i.chave] = {
             produtoId: i.produtoId || '',
-            nome: nomeItem(i),
+            nome: nomeBase(i),
             serie: i.serie || '',
+            qtd: i.qtd || null,
             devolucaoId: i.devolucaoId && i.devolucaoId !== 'legado' ? i.devolucaoId : null,
             ordem
         };
@@ -295,7 +301,7 @@ function taxaRetiradaDe(loc) {
 
 /* Periodos + taxas (antes de desconto/acrescimo da devolucao). */
 function totalSemAjuste(loc) {
-    return arred(totalContratado(loc) + taxaEntregaDe(loc) + taxaRetiradaDe(loc));
+    return arred(totalContratado(loc) + taxaEntregaDe(loc) + taxaRetiradaDe(loc) + cobrancaPerdasDe(loc));
 }
 
 function totalDevido(loc) {
@@ -678,6 +684,7 @@ const TIPOS_EVENTO = {
     agenda: { texto: 'Agenda', classe: 'info' },
     contato: { texto: 'Contato', classe: 'neutro' },
     local: { texto: 'Mudança de endereço', classe: 'neutro' },
+    estoque: { texto: 'Estoque alterado', classe: 'neutro' },
     manutencao: { texto: 'Manutenção', classe: 'alerta' },
     manutencao_fim: { texto: 'Manutenção finalizada', classe: 'ok' }
 };

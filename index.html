@@ -114,8 +114,9 @@
             <section id="view-equipamentos" class="view">
                 <div class="page-header">
                     <h1>Equipamentos</h1>
-                    <button class="btn btn-primary" onclick="abrirFormProduto()">Novo equipamento</button>
+                    <button class="btn btn-primary" id="botaoNovoEquipamento" onclick="filtrosEquip.visao === 'quantidade' ? abrirFormEstoque() : abrirFormProduto()">Novo equipamento</button>
                 </div>
+                <div class="chips" id="visaoEquipamentos"></div>
                 <div class="toolbar">
                     <input type="search" id="buscaEquipamentos" placeholder="Buscar por nome, série..." autocomplete="off">
                     <div class="chips" id="filtroDisponibilidade"></div>
@@ -247,6 +248,7 @@
     <script src="assets/js/locacoes.js"></script>
     <script src="assets/js/renovacao.js"></script>
     <script src="assets/js/dashboard.js"></script>
+    <script src="assets/js/estoque.js"></script>
     <script src="assets/js/equipamentos.js"></script>
     <script src="assets/js/clientes.js"></script>
     <script src="assets/js/pagamentos.js"></script>

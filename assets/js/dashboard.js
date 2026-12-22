@@ -68,8 +68,8 @@ function renderDashboard() {
     }
 
     const ativas = locacoesAtivasOrdenadas();
-    const livres = dados.produtos.filter(p => p.disponivel && !p.manutencao).length;
-    const emManut = dados.produtos.filter(p => p.manutencao).length;
+    const livres = produtosComSerie().filter(p => p.disponivel && !p.manutencao).length;
+    const emManut = produtosComSerie().filter(p => p.manutencao).length;
     const emLocacao = arred(ativas.reduce((s, l) => s + totalDevido(l), 0));
     const aReceber = arred(dados.locacoes.reduce((s, l) => s + Math.max(0, saldoDe(l)), 0));
     const atraso = arred(ativas.reduce((s, l) => s + atrasoDe(l).valor, 0));
@@ -78,7 +78,7 @@ function renderDashboard() {
 
     statsEl.innerHTML =
         cartaoStat('Locações ativas', ativas.length, dinheiro(emLocacao) + ' contratados') +
-        cartaoStat('Equipamentos livres', livres, `de ${dados.produtos.length} cadastrados` + (emManut ? ` · ${emManut} em manutenção` : '')) +
+        cartaoStat('Equipamentos livres', livres, `de ${produtosComSerie().length} cadastrados` + (emManut ? ` · ${emManut} em manutenção` : '')) +
         cartaoStat('A receber', dinheiro(aReceber), atraso > 0 ? `+ ${dinheiro(atraso)} de atraso estimado` : 'saldo em aberto', aReceber > 0 ? 'alerta' : '') +
         cartaoStat('Recebido no mês', dinheiro(recebidoMes), new Date().toLocaleDateString('pt-BR', { month: 'long' }));
 

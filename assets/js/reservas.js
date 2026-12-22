@@ -31,6 +31,19 @@ function proximaReservaDo(produtoId) {
     return reservasAtivas().find(r => itensDe(r).some(i => i.produtoId === produtoId)) || null;
 }
 
+/* Por que um item reservado nao pode sair agora ('' = pode). */
+function itemPreso(r, i) {
+    if (i.qtd) {
+        const fim = String(r.fim) > hojeISO() ? r.fim : somarDias(hojeISO(), 1);
+        const livres = livresParaSair(i.produtoId, hojeISO(), fim, { reservaId: r.id });
+        return livres >= i.qtd ? '' : `só ${Math.max(0, livres)} de ${i.qtd} livres`;
+    }
+    const p = produtoPorId(i.produtoId);
+    if (produtoLivreAgora(p)) return '';
+    const loc = locacaoAtivaDoProduto(i.produtoId);
+    return loc ? `locado até ${fmtData(fimAtual(loc))}` : p && p.manutencao ? 'em manutenção' : 'indisponível';
+}
+
 function situacaoReserva(r) {
     if (r.status === 'convertida') return { chave: 'convertida', texto: 'Retirada', classe: 'ok' };
     if (r.status === 'cancelada') return { chave: 'cancelada', texto: 'Cancelada', classe: 'neutro' };
@@ -134,12 +147,12 @@ function renderAlertasReservas(el) {
             ${proximas.map(r => {
                 const sit = situacaoReserva(r);
                 const id = esc(r.id);
-                const presos = itensDe(r).filter(i => locacaoAtivaDoProduto(i.produtoId));
+                const presos = itensDe(r).filter(i => i.qtd ? itemPreso(r, i) : locacaoAtivaDoProduto(i.produtoId));
                 return `
                     <div class="alerta-item ${sit.chave === 'atrasada' ? 'perigo' : ''}">
                         <div class="alerta-texto" onclick="abrirDetalhesReserva('${id}')">
                             <strong>${esc(nomeProdutoDe(r))} · ${esc(nomeClienteDe(r))}</strong>
-                            <span>${badge(sit.texto, sit.classe)} ${fmtData(r.inicio)} → ${fmtData(r.fim)}${presos.length ? ` · <span class="texto-perigo">${presos.length === 1 ? esc(nomeItem(presos[0])) + ' ainda está locado' : presos.length + ' itens ainda locados'}</span>` : ''}</span>
+                            <span>${badge(sit.texto, sit.classe)} ${fmtData(r.inicio)} → ${fmtData(r.fim)}${presos.length ? ` · <span class="texto-perigo">${presos.length === 1 ? (presos[0].qtd ? `${esc(nomeItem(presos[0]))}: ${itemPreso(r, presos[0])}` : esc(nomeItem(presos[0])) + ' ainda está locado') : presos.length + ' itens ainda indisponíveis'}</span>` : ''}</span>
                         </div>
                         <div class="alerta-acoes">
                             <button class="btn btn-sm btn-primary" onclick="confirmarRetirada('${id}')">Retirar</button>
@@ -233,8 +246,10 @@ function abrirFormReserva(reservaId, pre) {
     const resumoEl = form.querySelector('[data-resumo]');
     const obterDias = () => diasEntre(form.inicio.value, form.fim.value);
 
-    function bloqueio(p) {
+    const livres = id => livresEntre(id, form.inicio.value, form.fim.value, { reservaId });
+    function bloqueio(p, qtd) {
         if (!p) return 'excluído';
+        if (ehPorQuantidade(p)) return motivoFalta(livres(p.id), qtd || 1);
         const r = conflitoReserva(p.id, form.inicio.value, form.fim.value, reservaId);
         if (r) return `já reservado ${fmtDataCurta(r.inicio)} → ${fmtDataCurta(r.fim)}`;
         const loc = locacaoAtivaDoProduto(p.id);
@@ -244,6 +259,7 @@ function abrirFormReserva(reservaId, pre) {
 
     const itensCtl = montarItensPreco(form.querySelector('[data-itens]'), {
         obterDias,
+        livres,
         textoVazio: 'Selecione os equipamentos acima.',
         aoMudar: () => atualizarResumo(),
         aoRemover: () => seletor && seletor.render()
@@ -251,7 +267,8 @@ function abrirFormReserva(reservaId, pre) {
     let seletor = null;
     seletor = montarSeletorEquip(form.querySelector('[data-seletor]'), {
         selecionado: id => itensCtl.tem(id),
-        bloqueio,
+        bloqueio: p => bloqueio(p),
+        livres,
         mostrarBloqueados: true,
         alternar: id => {
             if (itensCtl.tem(id)) itensCtl.remover(id);
@@ -261,8 +278,9 @@ function abrirFormReserva(reservaId, pre) {
     if (existente) {
         itensDe(existente).forEach(i => {
             const p = produtoPorId(i.produtoId) || { id: i.produtoId, nome: i.nome, serie: i.serie };
-            itensCtl.adicionar(p, Number(i.valor) > 0 ? i.valor : null, i.chave);
+            itensCtl.adicionar(p, Number(i.valor) > 0 ? i.valor : null, i.chave, false, i.qtd);
         });
+        if (existente.precoFechado) itensCtl.definirFechado(valorReserva(existente));
         seletor.render();
     } else if (pre.produtoId && produtoPorId(pre.produtoId)) {
         itensCtl.adicionar(produtoPorId(pre.produtoId));
@@ -284,7 +302,7 @@ function abrirFormReserva(reservaId, pre) {
         }
         const total = itensCtl.total();
         const n = itensCtl.quantidade();
-        resumoEl.innerHTML = `${dias} ${plural(dias, 'dia')}` + (n ? ` · ${n} ${plural(n, 'equipamento')}` : '') + (total > 0 ? ` · Total <strong>${dinheiro(total)}</strong>` : '');
+        resumoEl.innerHTML = `${dias} ${plural(dias, 'dia')}` + (n ? ` · ${n} ${plural(n, 'item', 'itens')}` : '') + (total > 0 ? ` · Total <strong>${dinheiro(total)}</strong>` : '');
     }
     const aoMudarDatas = () => { itensCtl.recalcular(); seletor.render(); atualizarResumo(); };
     form.inicio.addEventListener('change', aoMudarDatas);
@@ -301,22 +319,26 @@ function abrirFormReserva(reservaId, pre) {
         if (!existente && String(form.inicio.value) < hojeISO()) return toast('A retirada não pode ser antes de hoje.', 'erro');
         if (obterDias() <= 0) return toast('A devolução precisa ser depois da retirada.', 'erro');
         if (!itens.length) return toast('Selecione pelo menos um equipamento.', 'erro');
+        const semQtd = itensCtl.semQuantidade();
+        if (semQtd.length) return toast(`Informe a quantidade de: ${semQtd.map(i => i.nome).join(', ')}.`, 'erro');
         for (const it of itens) {
-            const motivo = bloqueio(produtoPorId(it.produtoId));
+            const motivo = bloqueio(produtoPorId(it.produtoId), it.qtd);
             if (motivo) return toast(`${it.nome}: ${motivo}.`, 'erro');
         }
 
         const vencidos = itens.filter(it => {
+            /* So avisa se precisar das que estao atrasadas para completar a quantidade */
+            if (it.qtd) return form.inicio.value > hojeISO() && livres(it.produtoId) - atrasadasDe(it.produtoId) < it.qtd && atrasadasDe(it.produtoId) > 0;
             const l = locacaoAtivaDoProduto(it.produtoId);
             return l && diasParaVencer(l) < 0;
         });
-        if (vencidos.length && !confirm(`Atenção: ${vencidos.map(i => i.nome).join(', ')} já deveria ter voltado e ainda está com outro cliente. Reservar mesmo assim?`)) return;
+        if (vencidos.length && !confirm(`Atenção: ${vencidos.map(i => i.qtd ? `${atrasadasDe(i.produtoId)}× ${i.nome}` : i.nome).join(', ')} já deveria ter voltado e ainda está com outro cliente. Reservar mesmo assim?`)) return;
         if (!existente && !confirmarCliente(cliente)) return;
 
         const id = existente ? existente.id : novoId();
         const itensObj = {};
         itens.forEach((it, ordem) => {
-            itensObj[it.chave] = { produtoId: it.produtoId, nome: it.nome, serie: it.serie || '', valor: it.valor > 0 ? it.valor : 0, ordem };
+            itensObj[it.chave] = { produtoId: it.produtoId, nome: it.nome, serie: it.serie || '', qtd: it.qtd, valor: it.valor > 0 ? it.valor : 0, ordem };
         });
         const dadosReserva = {
             clienteId: cliente.id,
@@ -324,10 +346,12 @@ function abrirFormReserva(reservaId, pre) {
             inicio: form.inicio.value,
             fim: form.fim.value,
             itens: itensObj,
+            precoFechado: itensCtl.modo() === 'fechado' ? true : null,
             observacoes: form.observacoes.value.trim()
         };
         const detalhe = `${fmtData(dadosReserva.inicio)} → ${fmtData(dadosReserva.fim)} · ` +
-            itens.map(i => i.nome + (i.valor > 0 ? ` (${dinheiro(i.valor)})` : '')).join(', ');
+            itens.map(i => i.rotulo + (i.valor > 0 && !dadosReserva.precoFechado ? ` (${dinheiro(i.valor)})` : '')).join(', ') +
+            (dadosReserva.precoFechado && itensCtl.total() > 0 ? ` · valor fechado ${dinheiro(itensCtl.total())}` : '');
 
         const atualizacoes = {};
         if (existente) {
@@ -397,15 +421,15 @@ function abrirDetalhesReserva(reservaId) {
                 <h3 class="secao-titulo">Equipamentos</h3>
                 <div class="periodos">
                     ${itensDe(r).map(i => {
-                        const loc = r.status === 'ativa' ? locacaoAtivaDoProduto(i.produtoId) : null;
+                        const loc = r.status === 'ativa' && !i.qtd ? locacaoAtivaDoProduto(i.produtoId) : null;
                         return `
                             <div class="periodo">
                                 <span class="periodo-num">${esc((produtoPorId(i.produtoId) || {}).categoria || 'Item')}</span>
-                                <span class="periodo-datas">${esc(nomeItem(i))} <small class="muted">· Série ${esc(i.serie || '—')}${loc ? ` · <span class="texto-alerta">locado até ${fmtDataCurta(fimAtual(loc))}</span>` : ''}</small></span>
-                                <strong class="periodo-valor">${Number(i.valor) > 0 ? dinheiro(i.valor) : '—'}</strong>
+                                <span class="periodo-datas">${esc(nomeItem(i))} <small class="muted">${i.qtd ? '' : '· ' + esc(textoSerie(i))}${loc ? ` · <span class="texto-alerta">locado até ${fmtDataCurta(fimAtual(loc))}</span>` : ''}</small></span>
+                                <strong class="periodo-valor">${r.precoFechado ? '' : Number(i.valor) > 0 ? dinheiro(i.valor) : '—'}</strong>
                             </div>`;
                     }).join('')}
-                    ${valor > 0 ? `<div class="periodo periodo-total"><span class="periodo-num">Total</span><span></span><strong class="periodo-valor">${dinheiro(valor)}</strong></div>` : ''}
+                    ${valor > 0 ? `<div class="periodo periodo-total"><span class="periodo-num">Total</span><span>${r.precoFechado ? 'Valor fechado' : ''}</span><strong class="periodo-valor">${dinheiro(valor)}</strong></div>` : ''}
                 </div>
 
                 <h3 class="secao-titulo">Sinal</h3>
@@ -435,15 +459,13 @@ function abrirDetalhesReserva(reservaId) {
 function confirmarRetirada(reservaId) {
     const r = reservaPorId(reservaId);
     if (!r || r.status !== 'ativa') return toast('Esta reserva não está mais ativa.', 'erro');
-    const presos = itensDe(r).filter(i => !produtoLivreAgora(produtoPorId(i.produtoId)));
+    const presos = itensDe(r).filter(i => itemPreso(r, i));
     if (presos.length) {
-        const nomes = presos.map(i => {
-            const loc = locacaoAtivaDoProduto(i.produtoId);
-            const p = produtoPorId(i.produtoId);
-            return nomeItem(i) + (loc ? ` (locado até ${fmtData(fimAtual(loc))})` : p && p.manutencao ? ' (em manutenção)' : ' (indisponível)');
-        });
-        if (presos.length === itensDe(r).length) return toast('Ainda indisponível: ' + nomes.join(', ') + '. Registre a devolução antes.', 'erro');
-        if (!confirm(`Estes itens ainda não estão livres:\n${nomes.join('\n')}\n\nContinuar a retirada só com os outros? Você escolhe na próxima tela se estes continuam reservados.`)) return;
+        const nomes = presos.map(i => `${nomeItem(i)} (${itemPreso(r, i)})`);
+        /* De um item por quantidade da para levar so uma parte */
+        const nada = i => !i.qtd || itemPreso(r, i).startsWith('só 0 ');
+        if (presos.length === itensDe(r).length && presos.every(nada)) return toast('Ainda indisponível: ' + nomes.join(', ') + '. Registre a devolução antes.', 'erro');
+        if (!confirm(`Estes itens ainda não estão livres:\n${nomes.join('\n')}\n\nContinuar a retirada só com o que está livre? Você escolhe na próxima tela se estes continuam reservados.`)) return;
     }
     const hoje = hojeISO();
     fecharTodosModais();
@@ -452,7 +474,8 @@ function confirmarRetirada(reservaId) {
         clienteId: r.clienteId,
         inicio: hoje,
         fim: String(r.fim) > hoje ? r.fim : somarDias(hoje, Math.max(1, diasEntre(r.inicio, r.fim))),
-        itens: itensDe(r).map(i => ({ produtoId: i.produtoId, valor: Number(i.valor) || 0 })),
+        itens: itensDe(r).map(i => ({ produtoId: i.produtoId, valor: Number(i.valor) || 0, qtd: i.qtd })),
+        precoFechado: !!r.precoFechado,
         observacoes: r.observacoes || ''
     });
 }

@@ -104,8 +104,9 @@ function abrirRenovacao(locacaoId) {
     /* Sugere o mesmo valor do periodo anterior para cada item */
     ativos.forEach(it => {
         const anterior = valorItemNoPeriodo(ultimo, it.chave, loc);
-        valores.adicionar({ id: it.produtoId, nome: nomeItem(it), serie: it.serie }, anterior > 0 ? anterior : undefined, it.chave, true);
+        valores.adicionar({ id: it.produtoId, nome: nomeBase(it), serie: it.serie }, anterior > 0 ? anterior : undefined, it.chave, true, it.qtd ? pendenteDe(loc, it) : null);
     });
+    if (ultimo.tipoPreco === 'fechado') valores.definirFechado(valores.total());
     atualizar();
 
     form.addEventListener('submit', async e => {
@@ -121,6 +122,11 @@ function abrirRenovacao(locacaoId) {
         if (semValor.length) return toast(varios ? `Informe o valor de: ${semValor.map(i => i.nome).join(', ')}.` : 'Informe o valor do novo período.', 'erro');
         if (typeof conflitoReserva === 'function') {
             for (const it of itens) {
+                if (it.qtd) {
+                    const motivo = motivoFalta(livresEntre(it.produtoId, inicio, form.fim.value, { locacaoId }), it.qtd);
+                    if (motivo) return toast(`${it.rotulo}: ${motivo}. Há outra reserva ou locação nesse período.`, 'erro');
+                    continue;
+                }
                 const r = conflitoReserva(it.produtoId, inicio, form.fim.value);
                 if (r) return toast(`${it.nome} está reservado a partir de ${fmtData(r.inicio)} (${r.clienteNome || 'outro cliente'}). Escolha uma data até ${fmtData(r.inicio)}.`, 'erro');
             }
@@ -132,7 +138,7 @@ function abrirRenovacao(locacaoId) {
             fim: form.fim.value,
             valor: total,
             valorDiario: arred(total / obterDias()),
-            tipoPreco: valores.modo() === 'dia' ? 'diaria' : 'total',
+            tipoPreco: valores.tipoPreco(),
             itens: {},
             criadoEm: Date.now()
         };
@@ -150,7 +156,7 @@ function abrirRenovacao(locacaoId) {
         adicionarEvento(atualizacoes, 'renovacao', atual, {
             valor: novo.valor,
             detalhe: `Preço ${resumo.periodos.length}: ${fmtData(novo.inicio)} → ${fmtData(novo.fim)}` +
-                (varios ? ' · ' + itens.map(i => `${i.nome} (${dinheiro(i.valor)})`).join(', ') : '') +
+                (varios ? ' · ' + itens.map(i => i.rotulo + (novo.tipoPreco === 'fechado' ? '' : ` (${dinheiro(i.valor)})`)).join(', ') : '') +
                 ` · novo total ${dinheiro(novoTotal)}`
         });
 

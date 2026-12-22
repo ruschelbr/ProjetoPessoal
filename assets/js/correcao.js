@@ -15,6 +15,9 @@ function abrirCorrecao(locacaoId) {
     const retrato = l => JSON.stringify([periodosParaGravar(l), itensDe(l), l.clienteId, l.ativo]);
     const original = retrato(loc);
     const clientes = [...dados.clientes].sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
+    /* Valor fechado: um campo so, dividido entre os itens ao gravar */
+    const ehFechado = p => p.tipoPreco === 'fechado';
+    const podeMudarQtd = loc.ativo && !devolucoesDe(loc).length;
     const itensDoPeriodo = p => p.itens ? itens.filter(i => p.itens[i.chave] !== undefined) : itens;
 
     const modal = abrirModal({
@@ -40,12 +43,23 @@ function abrirCorrecao(locacaoId) {
                             <label>Devolução prevista *</label>
                             <input type="date" name="fim_${n}" value="${esc(p.fim || '')}">
                         </div>
-                        ${itensDoPeriodo(p).map(i => `
+                        ${ehFechado(p) ? `
+                            <div class="field">
+                                <label>Valor fechado (R$) *</label>
+                                <input type="number" name="fechado_${n}" step="0.01" min="0" inputmode="decimal" value="${arred(p.valor).toFixed(2)}">
+                            </div>` : itensDoPeriodo(p).map(i => `
                             <div class="field">
                                 <label>${itens.length > 1 ? esc(nomeItem(i)) : 'Valor do período'} (R$) *</label>
                                 <input type="number" name="valor_${n}_${esc(i.chave)}" step="0.01" min="0" inputmode="decimal" value="${valorItemNoPeriodo(p, i.chave, loc).toFixed(2)}">
                             </div>`).join('')}
                     </div>`).join('')}
+                ${podeMudarQtd && itens.some(i => i.qtd) ? `
+                    <h3 class="secao-titulo">Quantidades</h3>
+                    <div class="form-grid">${itens.filter(i => i.qtd).map(i => `
+                        <div class="field">
+                            <label>${esc(nomeBase(i))} *</label>
+                            <input type="number" name="qtd_${esc(i.chave)}" min="1" step="1" inputmode="numeric" value="${i.qtd}">
+                        </div>`).join('')}</div>` : ''}
                 <div class="field">
                     <label>Observações da locação</label>
                     <textarea name="observacoes" rows="2">${esc(loc.observacoes || '')}</textarea>
@@ -68,7 +82,12 @@ function abrirCorrecao(locacaoId) {
             const inicio = form['inicio_' + n].value;
             const fim = form['fim_' + n].value;
             const valores = {};
-            itensDoPeriodo(p).forEach(i => { valores[i.chave] = arred(form['valor_' + n + '_' + i.chave].value); });
+            const linhas = itensDoPeriodo(p);
+            if (ehFechado(p)) {
+                const totalFechado = arred(form['fechado_' + n].value);
+                const parte = Math.floor(totalFechado * 100 / linhas.length + 1e-6) / 100;
+                linhas.forEach((i, x) => { valores[i.chave] = x ? parte : arred(totalFechado - parte * (linhas.length - 1)); });
+            } else linhas.forEach(i => { valores[i.chave] = arred(form['valor_' + n + '_' + i.chave].value); });
             const valor = arred(Object.values(valores).reduce((s, v) => s + v, 0));
             const dias = diasEntre(inicio, fim);
             return { ...p, inicio, fim, itens: valores, valor, valorDiario: dias > 0 ? arred(valor / dias) : valor };
@@ -104,10 +123,20 @@ function abrirCorrecao(locacaoId) {
         const primeiraDev = devolucoesDe(atual)[0];
         if (primeiraDev && inicio > primeiraDev.data) return toast(`O início não pode ser depois da devolução de ${fmtData(primeiraDev.data)}.`, 'erro');
         if (atual.ativo && (inicio !== inicioDe(atual) || fim !== fimAtual(atual))) {
-            for (const i of itensAtivosDe(atual)) {
+            for (const i of itensAtivosDe(atual).filter(x => !x.qtd)) {
                 const r = conflitoReserva(i.produtoId, inicio, fim);
                 if (r) return toast(`${nomeItem(i)} está reservado a partir de ${fmtData(r.inicio)} (${nomeClienteDe(r)}).`, 'erro');
             }
+        }
+        const novasQtds = {};
+        for (const i of itensAtivosDe(atual).filter(x => x.qtd)) {
+            const campo = podeMudarQtd && form['qtd_' + i.chave];
+            const qtd = campo ? inteiro(campo.value) : pendenteDe(atual, i);
+            if (!(qtd > 0)) return toast(`${nomeBase(i)}: informe a quantidade.`, 'erro');
+            if (campo && qtd !== i.qtd) novasQtds[i.chave] = qtd;
+            if (qtd <= pendenteDe(atual, i) && inicio === inicioDe(atual) && fim === fimAtual(atual)) continue;
+            const motivoQtd = motivoFalta(livresParaSair(i.produtoId, inicio, fim, { locacaoId }), qtd);
+            if (motivoQtd) return toast(`${nomeBase(i)}: ${motivoQtd}.`, 'erro');
         }
         const nova = corrigida(atual, novos);
         if (totalDevido(nova) < 0) return toast('O desconto da devolução ficaria maior que o valor da locação.', 'erro');
@@ -143,6 +172,12 @@ function abrirCorrecao(locacaoId) {
                 mudouPeriodo = true;
                 mudou.push(`${nome}datas: ${fmtData(a.inicio)} → ${fmtData(a.fim)} para ${fmtData(p.inicio)} → ${fmtData(p.fim)}`);
             }
+            if (ehFechado(a)) {
+                if (arred(a.valor) === p.valor) return;
+                mudouPeriodo = true;
+                mudou.push(`${nome}valor fechado: ${dinheiro(a.valor)} → ${dinheiro(p.valor)}`);
+                return;
+            }
             itensDoPeriodo(a).forEach(i => {
                 const antes = valorItemNoPeriodo(a, i.chave, atual);
                 if (antes === p.itens[i.chave]) return;
@@ -154,6 +189,11 @@ function abrirCorrecao(locacaoId) {
             Object.assign(atualizacoes, prefixar(base, { ...camposResumo(novos), ...ajusteAntigo(atual) }));
             if (!atual.ativo) atualizacoes[base + 'valorFinal'] = totalDevido(nova);
         }
+        Object.keys(novasQtds).forEach(ch => {
+            const i = itens.find(x => x.chave === ch);
+            atualizacoes[base + 'itens/' + ch + '/qtd'] = novasQtds[ch];
+            mudou.push(`quantidade de ${nomeBase(i)}: ${i.qtd} → ${novasQtds[ch]}`);
+        });
         const observacoes = form.observacoes.value.trim();
         if (observacoes !== (atual.observacoes || '')) {
             atualizacoes[base + 'observacoes'] = observacoes;
@@ -233,7 +273,7 @@ function abrirCancelarLocacao(locacaoId) {
             [base + 'cancelada']: cancelada,
             [base + 'valorFinal']: destino === 'retido' ? pago : 0
         };
-        itensDe(atual).forEach(i => {
+        itensDe(atual).filter(i => !i.qtd).forEach(i => {
             const p = produtoPorId(i.produtoId);
             if (!p || (p.locacaoId && p.locacaoId !== locacaoId)) return;
             atualizacoes['produtos/' + p.id + '/disponivel'] = true;
@@ -273,11 +313,16 @@ async function reterValorCancelada(locacaoId) {
    ========================================================= */
 
 /* Atraso ate uma data, pela diaria do ultimo periodo. */
-function calcularAtraso(loc, data, chaves) {
+function calcularAtraso(loc, data, chaves, qtds) {
     const dias = diasEntre(fimAtual(loc), data);
     const ult = periodosDe(loc).slice(-1)[0];
-    const varios = itensDe(loc).length > 1;
-    const valor = valorPeriodoDosItens(ult, loc, varios ? chaves : null);
+    const porItem = itensDe(loc).some(i => i.qtd);
+    const varios = itensDe(loc).length > 1 || porItem;
+    /* Itens por quantidade: so a parte que ainda nao voltou */
+    const valor = porItem
+        ? itensDe(loc).filter(i => chaves.includes(i.chave)).reduce((s, i) => s + valorItemNoPeriodo(ult, i.chave, loc) *
+            (i.qtd ? (qtds ? somaDevolvida(qtds[i.chave]) : pendenteDe(loc, i)) / i.qtd : 1), 0)
+        : valorPeriodoDosItens(ult, loc, varios ? chaves : null);
     const diaria = arred(varios || !ult.valorDiario ? valor / Math.max(1, diasEntre(ult.inicio, ult.fim)) : ult.valorDiario);
     return { dias: Math.max(0, dias), diaria, valor: dias > 0 ? arred(diaria * dias) : 0 };
 }

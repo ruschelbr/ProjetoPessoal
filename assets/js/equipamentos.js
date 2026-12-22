@@ -1,13 +1,13 @@
 'use strict';
 
-const filtrosEquip = { categoria: null, subcategoria: null, gpu: null, disponibilidade: 'todos' };
+const filtrosEquip = { visao: 'serie', categoria: null, subcategoria: null, gpu: null, disponibilidade: 'todos' };
 
 function renderFiltrosEquipamentos() {
     const el = document.getElementById('filtrosEquipamentos');
     const dispEl = document.getElementById('filtroDisponibilidade');
     if (!el) return;
 
-    const contar = filtro => dados.produtos.filter(filtro).length;
+    const contar = filtro => produtosComSerie().filter(filtro).length;
 
     dispEl.innerHTML = [
         ['todos', 'Todos', contar(() => true)],
@@ -60,10 +60,22 @@ function renderEquipamentos() {
         lista.innerHTML = skeletonLinhas(6);
         return;
     }
+    const termo = normalizar(document.getElementById('buscaEquipamentos').value);
+    const porQtd = filtrosEquip.visao === 'quantidade';
+    document.getElementById('visaoEquipamentos').innerHTML = [
+        ['serie', 'Com número de série', produtosComSerie().length],
+        ['quantidade', 'Por quantidade', produtosPorQuantidade().length]
+    ].map(([v, t, n]) => `<button class="chip${filtrosEquip.visao === v ? ' active' : ''}" onclick="definirFiltroEquip('visao','${v}')">${t} <small>${n}</small></button>`).join('');
+    document.getElementById('botaoNovoEquipamento').textContent = porQtd ? 'Novo item' : 'Novo equipamento';
+    document.getElementById('filtroDisponibilidade').hidden = porQtd;
+    document.getElementById('filtrosEquipamentos').hidden = porQtd;
+    if (porQtd) {
+        lista.innerHTML = htmlEstoque(termo);
+        return;
+    }
     renderFiltrosEquipamentos();
 
-    const termo = normalizar(document.getElementById('buscaEquipamentos').value);
-    let itens = dados.produtos;
+    let itens = produtosComSerie();
     if (filtrosEquip.disponibilidade === 'disponivel') itens = itens.filter(p => p.disponivel && !p.manutencao);
     if (filtrosEquip.disponibilidade === 'manutencao') itens = itens.filter(p => p.manutencao);
     if (filtrosEquip.disponibilidade === 'locado') itens = itens.filter(p => !p.disponivel);
@@ -74,7 +86,7 @@ function renderEquipamentos() {
     itens = [...itens].sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
 
     if (!itens.length) {
-        lista.innerHTML = dados.produtos.length
+        lista.innerHTML = produtosComSerie().length
             ? vazio('Nenhum equipamento encontrado com esses filtros.')
             : vazio('Nenhum equipamento cadastrado.', '<button class="btn btn-primary" onclick="abrirFormProduto()">Cadastrar equipamento</button>');
         return;
@@ -109,6 +121,7 @@ function abrirDetalhesProduto(produtoId) {
                 modal.corpo.innerHTML = vazio('Equipamento não encontrado.');
                 return;
             }
+            if (ehPorQuantidade(p)) return renderDetalhesEstoque(modal, p);
             modal.definirTitulo(p.nome);
             const ativa = locacaoAtivaDoProduto(p.id);
             const reservas = reservasAtivas().filter(r => itensDe(r).some(i => i.produtoId === p.id));
@@ -283,7 +296,7 @@ function abrirFormProduto(produtoId) {
         if (!nome || !serie) return toast('Preencha nome e número de série.', 'erro');
         if (categoria === 'Notebooks' && !(ram > 0)) return toast('Informe a RAM do notebook.', 'erro');
 
-        const duplicado = dados.produtos.find(x => x.id !== (p && p.id) && normalizar(x.serie) === normalizar(serie));
+        const duplicado = produtosComSerie().find(x => x.id !== (p && p.id) && normalizar(x.serie) === normalizar(serie));
         if (duplicado && !confirm(`Já existe um equipamento com a série "${serie}" (${duplicado.nome}). Salvar mesmo assim?`)) return;
 
         /* So grava as especificacoes da categoria escolhida, ja limpas */

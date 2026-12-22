@@ -62,7 +62,7 @@ function valorProporcional(loc, dataFim, chaves) {
     return arred(total);
 }
 
-function montarAjusteDevolucao(container, loc, obterData, aoMudar, obterChaves) {
+function montarAjusteDevolucao(container, loc, obterData, aoMudar, obterChaves, obterQuantidades) {
     container.innerHTML = `
         <div class="ajuste-box">
             <div class="form-grid">
@@ -111,11 +111,15 @@ function montarAjusteDevolucao(container, loc, obterData, aoMudar, obterChaves) 
         /* Itens desta devolucao (todos, se a locacao tem um so) */
         const todos = itensDe(loc).map(i => i.chave);
         const chaves = obterChaves ? obterChaves() : todos;
+        const qtds = obterQuantidades ? obterQuantidades() : null;
         const parcial = chaves.length < todos.length;
+        /* Valor fechado nao depende dos dias; voltando so uma parte, nao da para sugerir desconto */
+        const semSugestao = itensDe(loc).some(i => i.qtd && chaves.includes(i.chave) && qtds && somaDevolvida(qtds[i.chave]) < i.qtd) ||
+            periodosDe(loc).some(p => p.tipoPreco === 'fechado');
         const listaChaves = todos.length > 1 ? chaves : null;
         const contratadoItens = arred(periodosDe(loc).reduce((s, p) => s + valorPeriodoDosItens(p, loc, listaChaves), 0));
 
-        if (data && diff < 0 && chaves.length) {
+        if (data && diff < 0 && chaves.length && !semSugestao) {
             /* Minimo de 1 dia cobrado, mesmo devolvendo no mesmo dia */
             const usados = Math.max(1, diasEntre(inicioDe(loc), data));
             const proporcional = valorProporcional(loc, somarDias(inicioDe(loc), usados), listaChaves);
@@ -127,7 +131,7 @@ function montarAjusteDevolucao(container, loc, obterData, aoMudar, obterChaves) 
             }
         }
         if (data && diff > 0 && chaves.length) {
-            const { diaria, valor: extra } = calcularAtraso(loc, data, chaves);
+            const { diaria, valor: extra } = calcularAtraso(loc, data, chaves, qtds);
             if (extra > 0) {
                 html += `<button type="button" class="sugestao" data-t="acrescimo" data-v="${extra}" data-m="${diff} ${plural(diff, 'dia')} de atraso">
                     Cobrar ${diff} ${plural(diff, 'dia')} de atraso pela diária (${dinheiro(diaria)}): <strong>+ ${dinheiro(extra)}</strong>
@@ -180,13 +184,17 @@ async function desfazerDevolucao(locacaoId, devolucaoId) {
     for (const it of itensDev) {
         const produto = produtoPorId(it.produtoId);
         if (!produto) return toast(`O equipamento "${nomeItem(it)}" foi excluído.`, 'erro');
+        if (it.qtd) {
+            if (livresAgora(produto) < (dev.quantidades[it.chave].boas || 0)) return toast(`"${produto.nome}": as unidades devolvidas já saíram em outra locação.`, 'erro');
+            continue;
+        }
         const outra = locacaoAtivaDoProduto(produto.id);
         if ((outra && outra.id !== locacaoId) || (produto.locacaoId && produto.locacaoId !== locacaoId)) {
             return toast(`"${produto.nome}" já está em outra locação.`, 'erro');
         }
         if (produto.manutencao) return toast(`"${produto.nome}" está em manutenção. Finalize a manutenção antes.`, 'erro');
     }
-    const nomes = itensDev.map(nomeItem).join(', ');
+    const nomes = itensDev.map(i => i.qtd ? `${nomeBase(i)}: ${textoQuantidades(dev.quantidades[i.chave])}` : nomeItem(i)).join(', ');
     if (!confirm(`Desfazer a devolução de ${fmtData(dev.data)} (${nomes} · ${nomeClienteDe(loc)})?\n\nOs itens voltam a ficar com o cliente e a taxa/ajuste dessa devolução são removidos.`)) return;
 
     const base = 'locacoes/' + locacaoId + '/';
@@ -212,6 +220,12 @@ async function desfazerDevolucao(locacaoId, devolucaoId) {
         dev.itens.forEach(c => { atualizacoes[base + 'itens/' + c + '/devolucaoId'] = null; });
     }
     itensDev.forEach(it => {
+        if (it.qtd) {
+            const q = dev.quantidades[it.chave];
+            if (q.defeito) atualizacoes['produtos/' + it.produtoId + '/defeito'] = somarNoServidor(-q.defeito);
+            if (q.perdidas) atualizacoes['produtos/' + it.produtoId + '/quantidade'] = somarNoServidor(q.perdidas);
+            return;
+        }
         atualizacoes['produtos/' + it.produtoId + '/disponivel'] = false;
         atualizacoes['produtos/' + it.produtoId + '/locacaoId'] = locacaoId;
     });
